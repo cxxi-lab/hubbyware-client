@@ -14,8 +14,43 @@ import { Button } from '@cxxi-lab/hubbyware-ui'
  *  - Android (the tunnel carries the whole app while it runs): the hubby's pages wait for it.
  * Down later (lost, reconnecting), the pages stay, under the notice.
  */
-/** the open pages needing the tunnel; it stops when none is left */
+/** the open pages and background work needing the tunnel; it stops when none is left */
 let openGates = 0
+
+function startFor(hubby: string): void {
+	void platform.getVpnStatus().then(info => {
+		if (info.hubby !== hubby || (info.status !== 'connected' && info.status !== 'starting')) void platform.startVpn(hubby)
+	})
+}
+
+function release(): void {
+	openGates--
+	setTimeout(() => { if (openGates === 0) void platform.stopVpn() }, 0)
+}
+
+/**
+ * The tunnel for a hubby's background work (its background web surfaces: client
+ * docs/plan-discover-pipeline.md), held as an open page holds it: up once connected (rejects after
+ * a minute); returns its release.
+ */
+export async function holdTunnel(hubby: string): Promise<() => void> {
+	openGates++
+	startFor(hubby)
+	let released = false
+	const done = () => { if (!released) { released = true; release() } }
+	try {
+		await new Promise<void>((resolve, reject) => {
+			const timer = setTimeout(() => { off(); reject(new Error('the VPN tunnel did not come up')) }, 60_000)
+			const check = (info: { hubby?: string | null, status: string }) => {
+				if (info.hubby === hubby && info.status === 'connected') { clearTimeout(timer); off(); resolve() }
+			}
+			const off = platform.onVpnStatusChange(check)
+			void platform.getVpnStatus().then(check)
+		})
+	}
+	catch (err) { done(); throw err }
+	return done
+}
 
 export function TunnelGate({ hubby, active, children }: { hubby: string, active: boolean, children: ReactNode }) {
 	const vpn = useVpnStatus()
@@ -29,13 +64,8 @@ export function TunnelGate({ hubby, active, children }: { hubby: string, active:
 	useEffect(() => {
 		if (!active) return
 		openGates++
-		void platform.getVpnStatus().then(info => {
-			if (info.hubby !== hubby || (info.status !== 'connected' && info.status !== 'starting')) void platform.startVpn(hubby)
-		})
-		return () => {
-			openGates--
-			setTimeout(() => { if (openGates === 0) void platform.stopVpn() }, 0)
-		}
+		startFor(hubby)
+		return release
 	}, [active, hubby])
 
 	useEffect(() => {

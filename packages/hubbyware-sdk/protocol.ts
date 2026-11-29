@@ -113,6 +113,8 @@ export type HostMessage =
 	| { type: 'player', event: 'ready' | 'closed' | 'action' | 'navigate', value?: string }
 	/** an event of one of its web surfaces (the webview the host shows for it) */
 	| { type: 'surface', surface: number, event: SurfaceEvent, detail: Record<string, unknown> }
+	/** an event of one of its background surfaces (dom-ready, did-navigate, did-fail-load, gone) */
+	| { type: 'bgsurface', surface: number, event: string, detail: Record<string, unknown> }
 	/** its live navigation's action was clicked */
 	| { type: 'nav-action' }
 	/** a page of its navigation tapped while already on it (a phone's bottom bar): its path */

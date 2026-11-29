@@ -122,6 +122,16 @@ const api = {
 		onFailure: (cb: (failure: { hubby: string, name: string, error: string }) => void): (() => void) => subscribe('ai-models:failed', cb)
 	},
 
+	// a hubby's background web surfaces (main: hubbies/backgroundSurfaces.ts): offscreen pages its
+	// background frame drives; their events as bg-surface:event
+	backgroundSurfaces: {
+		open: (hubby: string, options: unknown): Promise<{ id: number, wcId: number }> => ipcRenderer.invoke('bg-surface:open', hubby, options),
+		load: (id: number, url: string, referrer?: string): Promise<null> => ipcRenderer.invoke('bg-surface:load', id, url, referrer),
+		exec: (id: number, code: string): Promise<unknown> => ipcRenderer.invoke('bg-surface:exec', id, code),
+		close: (id: number): Promise<null> => ipcRenderer.invoke('bg-surface:close', id),
+		onEvent: (cb: (e: { id: number, event: string, detail: Record<string, unknown> }) => void): (() => void) => subscribe('bg-surface:event', cb)
+	},
+
 	// ai.chat (main: ai/chat.ts): its answer streams as ai:chat:event
 	localAi: {
 		chat: (id: number, hubby: string, request: unknown) => ipcRenderer.invoke('ai:chat', id, hubby, request),

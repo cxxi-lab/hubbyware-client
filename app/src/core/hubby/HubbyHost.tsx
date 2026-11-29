@@ -24,6 +24,8 @@ import { onAgentCall } from '@core/ai/agentBridge'
 import { remoteDevices, remoteRun, thisDevice } from '@core/ai/remote'
 import type { AgentRunRequest } from '@platform'
 import type { AiChatRequest } from '@platform'
+import { backgroundSurfaceMethods } from './backgroundSurfaces'
+import { HUBBY_MANIFESTS } from './registry'
 
 // ai.chat's ids, unique across the frames (the main process tells their answers apart by them)
 let nextChat = 1
@@ -157,6 +159,28 @@ export function HubbyHost({ hubby, headless = false, background = false }: { hub
 		const held = new Map<string, Task>()
 		// its server calls and streams, as the hubby
 		const caller = hubbyApi(hubby)
+		// a picture of one of its surfaces (a webview, or a background one), with its vector if asked
+		const takeSnapshot = async (surfaceId: number, request: unknown) => {
+			// its vector needs an image model of its own (scope app:ai); the picture alone, none
+			const model = (request as { model?: unknown } | null)?.model
+			if (model !== undefined && !granted('app:ai')) throw new Error('scope_denied: app:ai')
+			const take = platform.localAi?.snapshot
+			if (!take) throw new Error('unavailable: a surface\'s picture is taken on a desktop only')
+			for (let attempt = 0; ; attempt++) {
+				const out = await take(hubby, surfaceId, request)
+				if (out.ok) return out.result
+				if ((out.code === 'consent' || out.code === 'missing') && attempt === 0 && typeof model === 'string' && await askModelConsent(hubby, model)) continue
+				throw new Error(`${out.code}: ${out.message}`)
+			}
+		}
+		const bg = headless && background ? backgroundSurfaceMethods({
+			hubby,
+			vpn: HUBBY_MANIFESTS.find(m => m.id === hubby)?.supports?.includes('vpn') ?? false,
+			call: (path, options) => caller.api(path, options),
+			send,
+			snapshot: takeSnapshot,
+			granted
+		}) : null
 		const streams = new Map<number, AbortController>()
 		// the collections whose changes it follows
 		const watching = new Map<string, () => void>()
@@ -261,19 +285,9 @@ export function HubbyHost({ hubby, headless = false, background = false }: { hub
 				if (next) copy[id] = next
 				else delete copy[id]
 				return copy
-			}), surfaceElements, (path, options) => caller.api(path, options), async (surfaceId, request) => {
-				// its vector needs an image model of its own (scope app:ai); the picture alone, none
-				const model = (request as { model?: unknown } | null)?.model
-				if (model !== undefined && !granted('app:ai')) throw new Error('scope_denied: app:ai')
-				const take = platform.localAi?.snapshot
-				if (!take) throw new Error('unavailable: a surface\'s picture is taken on a desktop only')
-				for (let attempt = 0; ; attempt++) {
-					const out = await take(hubby, surfaceId, request)
-					if (out.ok) return out.result
-					if ((out.code === 'consent' || out.code === 'missing') && attempt === 0 && typeof model === 'string' && await askModelConsent(hubby, model)) continue
-					throw new Error(`${out.code}: ${out.message}`)
-				}
-			}),
+			}), surfaceElements, (path, options) => caller.api(path, options), takeSnapshot),
+			// its background web surfaces (its background frame only: scope app:background, a desktop)
+			...(bg?.methods ?? {}),
 			// the other hubbies' APIs (docs/plan-api-hubbies.md), within its scopes
 			'hubbies.call': (target: unknown, method: unknown, input: unknown) => {
 				if (typeof target !== 'string' || typeof method !== 'string') throw new Error('hubbies.call(hubby, method, input)')
@@ -550,8 +564,9 @@ export function HubbyHost({ hubby, headless = false, background = false }: { hub
 			watching.clear()
 			playerOffs.forEach(stop => stop())
 			setSurfaceStates({})
+			bg?.dispose()
 		}
-	}, [hubby])
+	}, [hubby, background])
 
 	if (headless) {
 		return src ? <iframe key={build} ref={frame} title={`${hubby} (API)`} src={src} sandbox="allow-scripts" className="hidden" aria-hidden /> : null

@@ -26,6 +26,7 @@ import { createWindow, showMainWindow } from './windows/main'
 import './windows/settings'
 import './windows/about'
 import { installWebviewHandlers } from './windows/webview'
+import { setupBackgroundSurfaces } from './hubbies/backgroundSurfaces'
 
 // its windows titled Hubbyware (dev) in development
 if (!app.isPackaged) {
@@ -90,6 +91,7 @@ app.whenReady().then(async () => {
 
 	// the hubby versions of this session; newer ones download in the background for the next start
 	setupHubbies()
+	setupBackgroundSurfaces()
 	createWindow()
 
 	app.on('activate', () => showMainWindow())

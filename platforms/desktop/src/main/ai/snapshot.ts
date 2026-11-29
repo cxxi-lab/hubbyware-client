@@ -4,6 +4,7 @@ import path from 'node:path'
 
 import { embedPixels } from './embed'
 import { embedModelFile } from './media'
+import { backgroundSurfaceContents } from '../hubbies/backgroundSurfaces'
 
 /**
  * A web surface's picture (docs/plan-discover-scan.md): what a hubby's surface shows (a site's
@@ -92,8 +93,9 @@ export async function snapshot(hubby: string, host: WebContents, surfaceId: unkn
 	if (r.model !== undefined && (typeof r.model !== 'string' || !NAME.test(r.model))) return invalid('model: one of its models, by name')
 	const thumbWidth = Math.min(640, Math.max(64, Math.round(Number(r.thumbWidth ?? 320)) || 320))
 	const wc = typeof surfaceId === 'number' ? webContents.fromId(surfaceId) : undefined
-	// only a surface the asking window shows
-	if (!wc || wc.isDestroyed() || wc.getType() !== 'webview' || wc.hostWebContents !== host) return invalid('no such surface')
+	// only a surface the asking window shows, or one of the hubby's background surfaces it opened
+	const background = typeof surfaceId === 'number' ? backgroundSurfaceContents(host, hubby, surfaceId) : null
+	if (!wc || wc.isDestroyed() || (!background && (wc.getType() !== 'webview' || wc.hostWebContents !== host))) return invalid('no such surface')
 
 	let file: string | null = null
 	if (r.model) {

@@ -1,5 +1,6 @@
 import { app, session, shell, type Session, type WebContents } from 'electron'
 import { webSession, webviewPartition } from '../session/sessions'
+import { isBackgroundSurface } from '../hubbies/backgroundSurfaces'
 
 // Only what the app and the embedded players actually use. Everything else
 // (camera, microphone, geolocation, notifications, MIDI, USB/HID/serial,
@@ -55,6 +56,8 @@ export function installSecurityHandlers(): void {
 		if (isWebview) return
 
 		contents.on('will-navigate', (event, url) => {
+			// a hubby's background surface: its own rules (hubbies/backgroundSurfaces.ts)
+			if (isBackgroundSurface(contents)) return
 			if (!isAppUrl(url)) event.preventDefault()
 		})
 

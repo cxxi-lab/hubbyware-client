@@ -47,6 +47,7 @@ export function createElectronPlatform(): Platform {
 		...window.api,
 		push: null,
 		shortcuts: null,
+		backgroundSurfaces: window.api.backgroundSurfaces,
 		hubbyStore: import.meta.env.DEV ? null : window.api.hubbyStore,
 		localModels: window.api.localModels,
 		localAi: window.api.localAi,

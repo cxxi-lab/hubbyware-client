@@ -15,6 +15,7 @@ export type {
 	NativePlayerPanel, PaginatedResponse, SingleResponse, TimelineItem, Unsubscribe
 } from './types'
 export { WebSurface, type SurfaceSnapshot, type SurfaceSnapshotOptions, type WebSurfaceElement, type WebSurfaceProps } from './WebSurface'
+export { backgroundSurface, type BackgroundSurface, type BackgroundSurfaceOptions } from './backgroundSurface'
 export { useBackHandler, useMediaQuery } from '@cxxi-lab/hubbyware-ui'
 // the design system's components, as the app's SDK hands them too
 export {

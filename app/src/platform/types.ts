@@ -380,6 +380,16 @@ export interface ShortcutsApi {
 	sync(installed: HomeShortcut[]): Promise<void>
 }
 
+/** A hubby's background web surfaces: offscreen pages its background frame drives (desktop main hubbies/backgroundSurfaces.ts). */
+export interface BackgroundSurfacesApi {
+	/** `id`: for the calls, and the WebContents a snapshot takes */
+	open(hubby: string, options: unknown): Promise<{ id: number, wcId: number }>
+	load(id: number, url: string, referrer?: string): Promise<null>
+	exec(id: number, code: string): Promise<unknown>
+	close(id: number): Promise<null>
+	onEvent(cb: (e: { id: number, event: string, detail: Record<string, unknown> }) => void): Unsubscribe
+}
+
 export interface PushApi {
 	/** Asks the permission to notify (once) and returns this device's token for the server; null: no push. */
 	register(): Promise<{ token: string; platform: 'android' } | null>
@@ -595,6 +605,8 @@ export interface Platform {
 	readonly systemNotifications: SystemNotificationsApi | null
 	/** null: no push (desktop: the open app shows them itself) */
 	readonly push: PushApi | null
+	/** null: no background web surfaces (desktop only: offscreen windows, docs/plan-discover-pipeline.md) */
+	readonly backgroundSurfaces?: BackgroundSurfacesApi | null
 	/** null: no home screen shortcuts (desktop, for now) */
 	readonly shortcuts: ShortcutsApi | null
 	/** null: no local store here (Android, for now): a scope kept local isn't reachable on this device */
