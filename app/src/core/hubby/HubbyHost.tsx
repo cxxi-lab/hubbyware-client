@@ -26,6 +26,7 @@ import type { AgentRunRequest } from '@platform'
 import type { AiChatRequest } from '@platform'
 import { backgroundSurfaceMethods } from './backgroundSurfaces'
 import { HUBBY_MANIFESTS } from './registry'
+import { joinFrameChannel, postFrameChannel } from './frameChannel'
 
 // ai.chat's ids, unique across the frames (the main process tells their answers apart by them)
 let nextChat = 1
@@ -121,6 +122,13 @@ export function HubbyHost({ hubby, headless = false, background = false }: { hub
 	}, [])
 	const stateKey = JSON.stringify(appState)
 	useEffect(() => { send({ type: 'state', state: appState }) }, [stateKey])
+	// the hubby's other frames' messages (SDK hubbyChannel)
+	const channelDeliver = useRef<(data: unknown) => void>(() => {})
+	useEffect(() => {
+		const deliver = (data: unknown) => send({ type: 'channel', data })
+		channelDeliver.current = deliver
+		return joinFrameChannel(hubby, deliver)
+	}, [hubby])
 
 	useEffect(() => {
 		const granted = (scope: string) => hasScope(state.current.scopes, hubby, scope)
@@ -258,6 +266,8 @@ export function HubbyHost({ hubby, headless = false, background = false }: { hub
 				watching.delete(String(name))
 				return null
 			},
+			// to its other frames (SDK hubbyChannel)
+			'channel.post': (data: unknown) => { postFrameChannel(hubby, channelDeliver.current, data); return null },
 			// its own storage on this device (its frame has none)
 			'storage.set': (key: unknown, value: unknown) => { storageSet(hubby, String(key), value === null ? null : String(value)); return null },
 			// the native player (Android, capabilities.nativePlayer)

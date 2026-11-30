@@ -119,6 +119,8 @@ export type HostMessage =
 	| { type: 'nav-action' }
 	/** a page of its navigation tapped while already on it (a phone's bottom bar): its path */
 	| { type: 'nav-reselect', path: string }
+	/** a message another frame of the hubby posted (hubbyChannel: its page, its background frame…) */
+	| { type: 'channel', data: unknown }
 	/**
 	 * Another hubby (`from`) calls a method of this hubby's API (docs/plan-api-hubbies.md): its input
 	 * checked against its api.json; the frame answers with `served` (same id)

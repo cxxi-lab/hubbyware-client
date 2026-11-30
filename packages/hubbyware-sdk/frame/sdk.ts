@@ -71,6 +71,24 @@ function applyTheme(theme: 'light' | 'dark' | undefined, accent: string | undefi
 }
 
 const hostListeners = new Set<(m: HostMessage) => void>()
+const channelListeners = new Set<(data: unknown) => void>()
+
+/**
+ * Messages between the hubby's frames on this device (its pages, its background frame, its
+ * headless API frames), relayed by the app: a frame never hears its own. A frame's
+ * BroadcastChannel doesn't reach the others (each frame is its own opaque origin).
+ */
+export const hubbyChannel = {
+	/** To every other frame of the hubby open now (structured-clone data). */
+	post(data: unknown): void {
+		void call('channel.post', data).catch(() => { /* an app without it: no one hears */ })
+	},
+	/** Each message the hubby's other frames post; returns the unsubscribe. */
+	listen(listener: (data: unknown) => void): () => void {
+		channelListeners.add(listener)
+		return () => { channelListeners.delete(listener) }
+	}
+}
 const reselectListeners = new Set<(path: string) => void>()
 
 /**
@@ -112,6 +130,7 @@ window.addEventListener('message', event => {
 	}
 	else if (m.type === 'back') handleBack()
 	else if (m.type === 'nav-reselect') reselectListeners.forEach(l => l(m.path))
+	else if (m.type === 'channel') channelListeners.forEach(l => l(m.data))
 	else if (m.type === 'path') pathListeners.forEach(l => l(m.path))
 	else if (m.type === 'theme') applyTheme(m.theme, m.accent)
 	// the app's window is back: the frame's own `focus`, as in the app (a hubby refreshing on it)
