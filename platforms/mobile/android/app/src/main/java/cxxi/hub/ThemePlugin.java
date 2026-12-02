@@ -49,9 +49,10 @@ public class ThemePlugin extends Plugin {
     };
 
     /**
-     * The notifications' icon: the logo's ring in the accent's launcher colour, a bitmap (PNG): a
-     * coloured bitmap is shown as drawn where a vector one is always taken for a grayscale mask and
-     * painted white. The status bar keeps only its shape.
+     * The notifications' icon: the accent's launcher icon itself (dark tile, coloured ring) as a
+     * bitmap (PNG). Honor's MagicOS shows a coloured bitmap as drawn (status bar and notification),
+     * where a vector is always taken for a grayscale mask and painted white; stock Android keeps
+     * only its shape.
      */
     static int notificationIcon(Context context) {
         int i = ACCENTS.indexOf(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("accent", "blue"));
