@@ -244,6 +244,12 @@ public final class HubbyStore {
         }
     }
 
+    /** The hubby whose frame host this is (https://<id>.hubby.localhost/), null otherwise. */
+    public static String hubbyOfHost(String host) {
+        java.util.regex.Matcher m = HUBBY_HOST.matcher(host == null ? "" : host);
+        return m.matches() ? m.group(1) : null;
+    }
+
     /** Whether the host is an isolated hubby's (its requests are all answered here, never sent out). */
     public static boolean isHubbyHost(String host) {
         return host != null && HUBBY_HOST.matcher(host).matches();

@@ -18,6 +18,7 @@ import { persistRefreshCookie } from './session/sessions'
 import { checkForUpdateAtStartup } from './network/updater'
 import { setupHubbies } from './hubbies/manager'
 import { setupVpn } from './network/vpn'
+import { setupNet } from './network/net'
 import { setupTray } from './app/tray'
 import { setupSystemNotifications } from './app/notifications'
 import { setupLocalStore } from './store/localStore'
@@ -77,6 +78,7 @@ app.whenReady().then(async () => {
 	persistRefreshCookie()
 	setupPlayerBlocklist()
 	setupVpn()
+	setupNet()
 	setupLocalAi()
 	setupAgents()
 	applyMenu()

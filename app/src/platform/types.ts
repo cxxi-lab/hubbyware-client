@@ -183,6 +183,45 @@ export interface LocalModelsApi {
 	onFailure(cb: (failure: { hubby: string, name: string, error: string }) => void): Unsubscribe
 }
 
+/**
+ * The hubbies' calls to external APIs, as this device makes them (server docs/plan-net.md N1;
+ * desktop main network/net.ts, Android NetStore.java). The host only goes out safely (https, public
+ * addresses, bounded, no cookies or redirects followed) and keeps the cache; what a hubby may call
+ * is the app's to check (core/net).
+ */
+export interface NetHostRequest {
+	url: string
+	method?: string
+	headers?: Record<string, string>
+	body?: string | null
+	/** the response's body as base64 rather than text */
+	binary?: boolean
+}
+
+export interface NetHostResponse {
+	status: number
+	headers: Record<string, string>
+	body: string
+	base64: boolean
+}
+
+export type NetHostOutcome = { ok: true, response: NetHostResponse } | { ok: false, code: string, message: string }
+
+export interface NetCacheEntry {
+	status: number
+	headers: Record<string, string>
+	body: string
+	expires?: number
+}
+
+export interface NetHostApi {
+	request(request: NetHostRequest): Promise<NetHostOutcome>
+	cacheGet(key: string): Promise<NetCacheEntry | null>
+	cachePut(key: string, entry: NetCacheEntry, ttlMs: number): Promise<boolean>
+	/** the path, in the hubby's frame, of a picture it may show (`/_net/media/…`) */
+	mediaPath(hubby: string, url: string): Promise<string | null>
+}
+
 /** What a hubby asks a local model (`ai.chat`, client docs/plan-ia-moteur.md § 6). */
 export interface AiChatRequest {
 	model: string
@@ -617,6 +656,8 @@ export interface Platform {
 	readonly localModels: LocalModelsApi | null
 	/** null: no local AI here (Android, for now) */
 	readonly localAi: LocalAiApi | null
+	/** null: no external API calls from this device (development in a browser) */
+	readonly net: NetHostApi | null
 	/**
 	 * A hubby's web surfaces as native views (Android: a WebView over the app's at the frame's place);
 	 * null: the shell shows them as <webview> elements (desktop) or not at all.

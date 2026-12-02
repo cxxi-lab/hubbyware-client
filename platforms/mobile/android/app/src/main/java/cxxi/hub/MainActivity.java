@@ -30,6 +30,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(LocalAiPlugin.class);
         registerPlugin(SurfacesPlugin.class);
         registerPlugin(ShortcutsPlugin.class);
+        registerPlugin(NetPlugin.class);
         // Which version of each hubby this session runs (built in, or a downloaded newer one).
         HubbyStore.get().setup(this);
         // The tunnel only carries Private: it starts with private mode (the web side, VpnPlugin).
@@ -86,6 +87,11 @@ public class MainActivity extends BridgeActivity {
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             // an isolated hubby's frame (https://<id>.hubby.localhost/): served from the app, never the network
             if (HubbyStore.isHubbyHost(request.getUrl().getHost())) {
+                // a picture the app allowed it (server docs/plan-net.md N7): fetched here, off the store's lock
+                String path = request.getUrl().getPath();
+                if (path != null && path.startsWith("/_net/media/")) {
+                    return NetStore.get(view.getContext()).serveMedia(HubbyStore.hubbyOfHost(request.getUrl().getHost()), path.substring("/_net/media/".length()));
+                }
                 return HubbyStore.get().interceptHubby(request.getUrl().getHost(), request.getUrl().getPath());
             }
             if (request.getUrl().getHost() != null && request.getUrl().getHost().equals(bridge.getHost())) {

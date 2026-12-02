@@ -1,0 +1,117 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import type { NetCacheEntry, NetHostApi, NetHostRequest, NetHostResponse } from '../../platform/types'
+import { declareNet, parseDuration, parseNet, parseRate } from './declaration'
+import { netFetch, netMediaUrl } from './fetch'
+
+function fakeHost(answer: (req: NetHostRequest) => Partial<NetHostResponse> = () => ({})) {
+	const cache = new Map<string, NetCacheEntry>()
+	const requests: NetHostRequest[] = []
+	const host: NetHostApi = {
+		request: async req => {
+			requests.push(req)
+			return { ok: true, response: { status: 200, headers: {}, body: '{}', base64: false, ...answer(req) } }
+		},
+		cacheGet: async key => cache.get(key) ?? null,
+		cachePut: async (key, entry) => { cache.set(key, entry); return true },
+		mediaPath: async (hubby, url) => `/_net/media/${hubby}:${url}`
+	}
+	return { host, requests }
+}
+
+const rejects = (promise: Promise<unknown>, code: string) => assert.rejects(promise, (err: Error) => err.message.startsWith(`${code}:`))
+
+declareNet('watch', {
+	apis: {
+		tmdb: { base: 'https://api.themoviedb.org/3', headers: { 'X-Api': 'declared' }, query: { language: 'fr-FR' }, cache: { default: '1d', max: '180d', rules: { '/configuration': '30d' } } },
+		anilist: { base: 'https://graphql.anilist.co', idempotent: ['POST /'], cache: { default: '6h' } },
+		broken: { base: 'http://insecure.example.com' }
+	},
+	media: ['image.tmdb.org', 'not a host']
+})
+
+test('declaration: durations and rates', () => {
+	assert.equal(parseDuration('6h'), 6 * 3_600_000)
+	assert.equal(parseDuration('180d'), 180 * 86_400_000)
+	assert.equal(parseDuration('soon'), null)
+	assert.deepEqual(parseRate('80/min'), { count: 80, perMs: 60_000 })
+	assert.equal(parseRate('0/s'), null)
+})
+
+test('declaration: a malformed API or image host is left out, the rest kept', () => {
+	const net = parseNet('x', { apis: { ok: { base: 'https://a.example.com' }, bad: { base: 'https://10.0.0.1' }, worse: { base: 'https://a.example.com/?k=1' } }, media: ['img.example.com', 'localhost'] })
+	assert.deepEqual([...net!.apis.keys()], ['ok'])
+	assert.deepEqual([...net!.media], ['img.example.com'])
+})
+
+test('fetch: under the base, the declared query and headers winning', async () => {
+	const { host, requests } = fakeHost()
+	await netFetch(host, 'watch', 'tmdb', '/search/movie', { query: { query: 'Dune', language: 'en' }, headers: { 'x-api': 'mine', Accept: 'application/json' } })
+	const url = new URL(requests[0].url)
+	assert.equal(url.origin + url.pathname, 'https://api.themoviedb.org/3/search/movie')
+	assert.equal(url.searchParams.get('query'), 'Dune')
+	assert.equal(url.searchParams.get('language'), 'fr-FR')
+	assert.equal(requests[0].headers?.['x-api'], 'declared')
+	assert.equal(requests[0].headers?.accept, 'application/json')
+})
+
+test('fetch: refuses what is not under its API', async () => {
+	const { host } = fakeHost()
+	await rejects(netFetch(host, 'watch', 'tmdb', '/../4/list', {}), 'invalid')
+	await rejects(netFetch(host, 'watch', 'anilist', '//evil.example.com/x', {}), 'invalid')
+	await rejects(netFetch(host, 'watch', 'broken', '/x', {}), 'undeclared')
+	await rejects(netFetch(host, 'other', 'tmdb', '/x', {}), 'undeclared')
+	await rejects(netFetch(null, 'watch', 'tmdb', '/x', {}), 'unavailable')
+})
+
+test('fetch: a GET kept in the cache and answered from there', async () => {
+	const { host, requests } = fakeHost(() => ({ body: '{"n":1}' }))
+	const first = await netFetch(host, 'watch', 'tmdb', '/movie/1', {})
+	const second = await netFetch(host, 'watch', 'tmdb', '/movie/1', {})
+	assert.equal(first.cached, false)
+	assert.equal(second.cached, true)
+	assert.equal(second.body, '{"n":1}')
+	assert.equal(requests.length, 1)
+})
+
+test('fetch: a declared idempotent POST cached by its body, an error never', async () => {
+	const { host, requests } = fakeHost(req => ({ status: req.body?.includes('fail') ? 500 : 200 }))
+	for (const query of ['a', 'a', 'b', 'fail', 'fail']) await netFetch(host, 'watch', 'anilist', '/', { method: 'POST', body: { query } })
+	assert.deepEqual(requests.map(r => r.body), ['{"query":"a"}', '{"query":"b"}', '{"query":"fail"}', '{"query":"fail"}'])
+	assert.equal(requests[0].headers?.['content-type'], 'application/json')
+})
+
+test('fetch: a redirect followed within its API only', async () => {
+	const { host, requests } = fakeHost(req => req.url.includes('/old') ? { status: 301, headers: { location: '/3/new' } } : req.url.includes('/away') ? { status: 302, headers: { location: 'https://elsewhere.example.com/' } } : {})
+	await netFetch(host, 'watch', 'tmdb', '/old', { method: 'DELETE' })
+	assert.deepEqual(requests.map(r => new URL(r.url).pathname), ['/3/old', '/3/new'])
+	const away = await netFetch(host, 'watch', 'tmdb', '/away', { method: 'DELETE' })
+	assert.equal(away.status, 302)
+	assert.equal(requests.length, 3)
+})
+
+test('fetch: waits within its rate', async () => {
+	declareNet('rated', { apis: { api: { base: 'https://api.example.com', rate: '2/s' } } })
+	const { host, requests } = fakeHost()
+	const start = Date.now()
+	const calls = [1, 2, 3].map(n => netFetch(host, 'rated', 'api', `/${n}`, {}))
+	await new Promise(resolve => setTimeout(resolve, 50))
+	assert.equal(requests.length, 2)
+	await Promise.all(calls)
+	assert.equal(requests.length, 3)
+	assert.ok(Date.now() - start >= 950)
+})
+
+test('fetch: a credential it cannot put in yet is never sent', async () => {
+	declareNet('cred', { apis: { x: { base: 'https://api.example.com', headers: { Authorization: 'Bearer {connection:x}' } } } })
+	const { host, requests } = fakeHost()
+	await rejects(netFetch(host, 'cred', 'x', '/a', {}), 'credential_unavailable')
+	assert.equal(requests.length, 0)
+})
+
+test('mediaUrl: a frame path for a declared image host only', async () => {
+	const { host } = fakeHost()
+	assert.equal(await netMediaUrl(host, 'watch', 'https://image.tmdb.org/t/p/w342/a.jpg'), '/_net/media/watch:https://image.tmdb.org/t/p/w342/a.jpg')
+	await rejects(netMediaUrl(host, 'watch', 'https://evil.example.com/a.jpg'), 'undeclared')
+	await rejects(netMediaUrl(host, 'watch', 'http://image.tmdb.org/a.jpg'), 'invalid')
+})

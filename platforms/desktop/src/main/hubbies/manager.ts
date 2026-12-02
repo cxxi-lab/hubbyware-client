@@ -7,6 +7,7 @@ import sdk from '@cxxi-lab/hubbyware-sdk/version.json'
 import { UPDATE_SIGNING_PUBLIC_KEY } from '../network/updateSigningKey'
 import { fetchBuffer, RELEASES_URL } from '../network/updater'
 import { removeTunnel } from '../network/component'
+import { serveMedia } from '../network/net'
 import { registerVpnHubbies } from '../network/vpnConfig'
 import { hubbyPartition, webSession } from '../session/sessions'
 import { compareVersions, fits } from './semver'
@@ -524,6 +525,8 @@ function serveHubbies(): void {
 		const url = new URL(request.url)
 		const id = url.hostname
 		const path = decodeURIComponent(url.pathname).replace(/^\//, '')
+		// a picture the app allowed it (server docs/plan-net.md N7)
+		if (ID.test(id) && path.startsWith('_net/media/')) return serveMedia(id, path.slice('_net/media/'.length))
 		let file: string | null = null
 		if (ID.test(id) && !/(^|\/)\.\.?(\/|$)/.test(path)) {
 			if (path === '' || path === 'index.html') file = join(RUNTIME, 'frame.html')

@@ -1,0 +1,180 @@
+import type { NetHostApi, NetHostResponse } from '@platform'
+import { netOf, type NetApi, type NetRate } from './declaration'
+
+/**
+ * A hubby's call to an external API (SDK `net.fetch`, server docs/plan-net.md), made by this
+ * device: checked here against the hubby's hubby.json `net` (the API is declared, the address stays
+ * under its base, its rate, its cache), then made by the host (platform.net), which only goes out
+ * safely. Its errors are `<code>: <message>`, as every frame call's.
+ */
+
+export interface NetFetchInit {
+	method?: string
+	query?: Record<string, string | number | boolean>
+	headers?: Record<string, string>
+	/** text as is; anything else as JSON */
+	body?: unknown
+}
+
+export interface NetFetchResult {
+	status: number
+	headers: Record<string, string>
+	body: string
+	/** from this device's cache */
+	cached: boolean
+}
+
+const MAX_REDIRECTS = 3
+const MAX_WAIT_MS = 10_000
+const CREDENTIAL = /\{(secret|connection):[a-z0-9_-]+\}/i
+
+const fail = (code: string, message: string): Error => new Error(`${code}: ${message}`)
+
+// --- rate: per hubby and API, on this device (N5) ---
+
+const windows = new Map<string, number[]>()
+const queues = new Map<string, Promise<void>>()
+
+/** Waits for a place within the API's rate (refused past MAX_WAIT_MS). */
+function acquire(key: string, rate: NetRate): Promise<void> {
+	const run = async () => {
+		const now = Date.now()
+		const recent = (windows.get(key) ?? []).filter(t => t > now - rate.perMs)
+		if (recent.length >= rate.count) {
+			const wait = recent[0] + rate.perMs - now
+			if (wait > MAX_WAIT_MS) throw fail('rate_limited', `over its rate: retry in ${Math.ceil(wait / 1000)} s`)
+			await new Promise(resolve => setTimeout(resolve, wait))
+		}
+		const later = Date.now()
+		windows.set(key, [...recent.filter(t => t > later - rate.perMs), later])
+	}
+	const next = (queues.get(key) ?? Promise.resolve()).then(run, run)
+	queues.set(key, next.catch(() => {}))
+	return next
+}
+
+// --- address ---
+
+function address(api: NetApi, path: unknown, query: NetFetchInit['query']): URL {
+	if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//') || path.includes('#') || /(^|\/)\.\.?(\/|$|\?)/.test(path) || /[\s\\]/.test(path)) {
+		throw fail('invalid', 'a path under the API, like "/search/movie"')
+	}
+	const basePath = api.base.pathname.replace(/\/$/, '')
+	const url = new URL(basePath + path, api.base.origin)
+	if (url.origin !== api.base.origin || !(url.pathname === basePath || url.pathname.startsWith(`${basePath}/`) || basePath === '')) {
+		throw fail('invalid', `${path} is not under ${api.base.href}`)
+	}
+	for (const [k, v] of Object.entries(query ?? {})) {
+		if (['string', 'number', 'boolean'].includes(typeof v)) url.searchParams.set(k, String(v))
+	}
+	// the declared parameters win
+	for (const [k, v] of Object.entries(api.query)) url.searchParams.set(k, v)
+	return url
+}
+
+function credentials(values: Record<string, string>): void {
+	for (const v of Object.values(values)) {
+		if (CREDENTIAL.test(v)) throw fail('credential_unavailable', 'connections and publisher secrets are not available yet')
+	}
+}
+
+// --- cache (N6) ---
+
+function cacheable(api: NetApi, method: string, path: string): boolean {
+	if (!api.cache) return false
+	return method === 'GET' || api.idempotent.has(`${method} ${path.split('?')[0]}`)
+}
+
+function lifetime(api: NetApi, path: string, headers: Record<string, string>): number {
+	const policy = api.cache!
+	const rule = policy.rules.find(([prefix]) => path.startsWith(prefix))
+	let ms = rule ? rule[1] : null
+	if (ms === null) {
+		const control = (headers['cache-control'] ?? '').toLowerCase()
+		if (/no-store|private/.test(control)) ms = 0
+		else {
+			const age = /max-age=(\d+)/.exec(control)
+			ms = age ? Number(age[1]) * 1000 : policy.defaultMs
+		}
+	}
+	return Math.min(ms, policy.maxMs)
+}
+
+// --- the call ---
+
+export async function netFetch(host: NetHostApi | null, hubby: string, apiName: unknown, path: unknown, init: unknown): Promise<NetFetchResult> {
+	if (!host) throw fail('unavailable', 'external APIs are not reachable from this device')
+	const api = typeof apiName === 'string' ? netOf(hubby)?.apis.get(apiName) : undefined
+	if (!api) throw fail('undeclared', `${String(apiName)} is not an API of the hubby's hubby.json "net"`)
+	const options = (init ?? {}) as NetFetchInit
+	const method = (typeof options.method === 'string' ? options.method : 'GET').toUpperCase()
+	const url = address(api, path, options.query)
+	const headers: Record<string, string> = {}
+	for (const [k, v] of Object.entries(options.headers ?? {})) {
+		if (typeof v === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(k)) headers[k.toLowerCase()] = v
+	}
+	let body: string | null = null
+	if (options.body !== undefined && options.body !== null) {
+		if (typeof options.body === 'string') body = options.body
+		else {
+			body = JSON.stringify(options.body)
+			headers['content-type'] ??= 'application/json'
+		}
+	}
+	// the declared headers win, their credentials put in by this device or the server (phases 4, 5)
+	for (const [k, v] of Object.entries(api.headers)) headers[k.toLowerCase()] = v
+	credentials(headers)
+	credentials(Object.fromEntries(url.searchParams))
+
+	const relative = url.pathname.slice(api.base.pathname.replace(/\/$/, '').length) || '/'
+	const useCache = cacheable(api, method, relative)
+	const cacheKey = `${hubby}\n${api.name}\n${method}\n${url.href}\n${JSON.stringify(Object.entries(headers).sort())}\n${body ?? ''}`
+	if (useCache) {
+		const hit = await host.cacheGet(cacheKey)
+		if (hit) return { status: hit.status, headers: hit.headers, body: hit.body, cached: true }
+	}
+
+	let current = url
+	let verb = method
+	let payload = body
+	let response: NetHostResponse | null = null
+	for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+		if (api.rate) await acquire(`${hubby}\n${api.name}`, api.rate)
+		const out = await host.request({ url: current.href, method: verb, headers, body: payload })
+		if (!out.ok) throw fail(out.code, out.message)
+		response = out.response
+		const location = response.headers.location
+		if (![301, 302, 303, 307, 308].includes(response.status) || !location) break
+		// followed within the API only
+		const next = new URL(location, current)
+		if (next.origin !== api.base.origin) break
+		current = next
+		if (response.status === 303 || ((response.status === 301 || response.status === 302) && verb === 'POST')) {
+			verb = 'GET'
+			payload = null
+		}
+	}
+	const result = response!
+	if (useCache && result.status >= 200 && result.status < 300) {
+		const ttl = lifetime(api, relative, result.headers)
+		if (ttl > 0) await host.cachePut(cacheKey, { status: result.status, headers: result.headers, body: result.body }, ttl)
+	}
+	return { status: result.status, headers: result.headers, body: result.body, cached: false }
+}
+
+/** The path, in the hubby's frame, of a picture on an image host it declares (SDK `net.mediaUrl`). */
+export async function netMediaUrl(host: NetHostApi | null, hubby: string, url: unknown): Promise<string> {
+	if (!host) throw fail('unavailable', 'external pictures are not reachable from this device')
+	let parsed: URL
+	try {
+		parsed = new URL(String(url))
+	}
+	catch {
+		throw fail('invalid', 'a picture\'s https address')
+	}
+	if (parsed.protocol !== 'https:' || parsed.username || parsed.password) throw fail('invalid', 'a picture\'s https address')
+	if (!netOf(hubby)?.media.has(parsed.hostname)) throw fail('undeclared', `${parsed.hostname} is not an image host of the hubby's hubby.json "net"`)
+	const path = await host.mediaPath(hubby, parsed.href)
+	if (!path) throw fail('invalid', 'a picture\'s https address')
+	return path
+}

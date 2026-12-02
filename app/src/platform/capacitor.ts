@@ -1,5 +1,6 @@
 import { registerPlugin } from '@capacitor/core'
 import { createLocalAi, createLocalModels } from './capacitorLocalAi'
+import { createNet } from './capacitorNet'
 import { createNativeSurfaces } from './capacitorSurfaces'
 import type { NativeIcon, NativePlayerAction, NativePlayerApi, NativePlayerOptions, NativePlayerPanel, Platform, PushApi, HomeShortcut, ShortcutsApi, PlatformCapabilities, Unsubscribe, VpnInfo, WebsiteIntegration } from './types'
 import { checkHubbyUpdates, createHubbyStore, startHubbyUpdates } from './capacitorHubbies'
@@ -222,6 +223,7 @@ export function createCapacitorPlatform(): Platform {
 		// the phone's own models (text, voice: client docs/plan-ia-android.md)
 		localModels: import.meta.env.DEV ? null : createLocalModels(),
 		localAi: import.meta.env.DEV ? null : createLocalAi(),
+		net: import.meta.env.DEV ? null : createNet(),
 		nativeSurfaces: import.meta.env.DEV ? null : createNativeSurfaces(),
 		agentBridge: null,
 		// served by the WebView (HubbyStore intercepts these hosts)

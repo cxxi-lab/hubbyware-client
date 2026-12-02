@@ -132,6 +132,14 @@ const api = {
 		onEvent: (cb: (e: { id: number, event: string, detail: Record<string, unknown> }) => void): (() => void) => subscribe('bg-surface:event', cb)
 	},
 
+	// the hubbies' calls to external APIs, made by this device (main: network/net.ts)
+	net: {
+		request: (request: unknown) => ipcRenderer.invoke('net:request', request),
+		cacheGet: (key: string) => ipcRenderer.invoke('net:cache-get', key),
+		cachePut: (key: string, entry: unknown, ttlMs: number) => ipcRenderer.invoke('net:cache-put', key, entry, ttlMs),
+		mediaPath: (hubby: string, url: string) => ipcRenderer.invoke('net:media-path', hubby, url)
+	},
+
 	// ai.chat (main: ai/chat.ts): its answer streams as ai:chat:event
 	localAi: {
 		chat: (id: number, hubby: string, request: unknown) => ipcRenderer.invoke('ai:chat', id, hubby, request),
