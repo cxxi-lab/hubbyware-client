@@ -1,4 +1,6 @@
-import { ApiError, type ApiCall } from '@core/api/client'
+import { ApiError, errorMessage, type ApiCall } from '@core/api/client'
+import { askConnectKey } from './ConnectKey'
+import { CONNECTIONS_CHANGED } from '@core/api/connections'
 
 /**
  * The account's connections at a provider (Google, Microsoft), as a hubby uses them (server
@@ -24,6 +26,8 @@ export interface OAuthAccessToken {
 	accessToken: string
 	/** unix seconds */
 	expiresAt: number
+	/** a connection of the hubby's own provider: its token goes in its `net.fetch` calls, never to its frame */
+	own?: boolean
 }
 
 export interface OAuthApi {
@@ -37,6 +41,11 @@ export interface OAuthApi {
 	connect(provider: string, options?: { connection?: string, signal?: AbortSignal }): Promise<OAuthConnection | null>
 	/** An access token of a connection, for the hubby's scopes (kept until shortly before it expires). */
 	accessToken(connection: string): Promise<OAuthAccessToken>
+	/**
+	 * The token of the hubby's connection at one of its own providers (`{connection:<name>}` in its
+	 * hubby.json "net", server docs/plan-net.md C3): null when it has none.
+	 */
+	ownToken(provider: string): Promise<string | null>
 }
 
 const POLL_MS = 2000
@@ -58,17 +67,37 @@ function explained(err: unknown): unknown {
 	return err
 }
 
-export function createOAuth(call: ApiCall): OAuthApi {
+export function createOAuth(call: ApiCall, hubby: string): OAuthApi {
 	const tokens = new Map<string, OAuthAccessToken>()
+	/** its own providers' connection, by provider (null: none) */
+	const owned = new Map<string, string | null>()
+	// a connection removed (Settings › Connections): its tokens dropped here at once
+	window.addEventListener(CONNECTIONS_CHANGED, () => { tokens.clear(); owned.clear() })
 
 	return {
 		connections: () => call<{ data: OAuthConnection[] }>('/api/cap/oauth/connections').then(r => r.data),
 
 		async connect(provider, { connection, signal } = {}) {
-			const { url, attempt } = await call<{ data: { url: string, attempt: string } }>(`/api/cap/oauth/${encodeURIComponent(provider)}/start`, {
+			const started = await call<{ data: { url: string, attempt: string } | { key: { label: string, help: string | null } } }>(`/api/cap/oauth/${encodeURIComponent(provider)}/start`, {
 				method: 'POST',
 				body: JSON.stringify({ connection: connection ?? null }),
 			}).then(r => r.data, err => { throw explained(err) })
+			// one of its own providers connected with the user's key: asked by the app, never the frame
+			if ('key' in started) {
+				let kept: OAuthConnection | null = null
+				const ok = await askConnectKey(hubby, started.key.label, started.key.help, async key => {
+					try {
+						kept = await call<{ data: OAuthConnection }>(`/api/cap/oauth/${encodeURIComponent(provider)}/key`, { method: 'POST', body: JSON.stringify({ key }) }).then(r => r.data)
+						owned.clear()
+						return null
+					}
+					catch (err) {
+						return errorMessage(err)
+					}
+				})
+				return ok ? kept : null
+			}
+			const { url, attempt } = started
 			// the system browser (desktop: the window-open handler; Android: outside the WebView)
 			window.open(url, '_blank', 'noopener')
 
@@ -79,6 +108,7 @@ export function createOAuth(call: ApiCall): OAuthApi {
 				const state = await call<{ data: Attempt }>(`/api/cap/oauth/attempts/${encodeURIComponent(attempt)}`).then(r => r.data)
 				if (state.status === 'connected') {
 					if (state.connection) tokens.delete(state.connection.id)
+					owned.clear()
 					return state.connection
 				}
 				if (state.status === 'failed') throw new Error(state.error)
@@ -93,6 +123,26 @@ export function createOAuth(call: ApiCall): OAuthApi {
 				.then(r => r.data, err => { throw explained(err) })
 			tokens.set(connection, fresh)
 			return fresh
+		},
+
+		async ownToken(provider) {
+			let id = owned.get(provider)
+			if (id === undefined) {
+				const all = await call<{ data: OAuthConnection[] }>('/api/cap/oauth/connections').then(r => r.data)
+				id = all.find(c => c.provider === provider && c.ready)?.id ?? null
+				owned.set(provider, id)
+			}
+			if (id === null) return null
+			try {
+				const token = await this.accessToken(id)
+				return token.own ? token.accessToken : null
+			}
+			catch (err) {
+				// removed meanwhile (Settings › Connections): looked up again next time
+				owned.delete(provider)
+				if (err instanceof ApiError && err.status === 404) return null
+				throw err
+			}
 		},
 	}
 }

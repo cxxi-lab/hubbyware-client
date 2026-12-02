@@ -174,7 +174,7 @@ export function HubbyHost({ hubby, headless = false, background = false }: { hub
 			return collection<Record<string, unknown>>(hubby, name)
 		}
 		// its connections at a provider: as the hubby (its token), the server checking what it declares
-		const oauth = createOAuth((path, options) => hubbyApi(hubby).api(path, options))
+		const oauth = createOAuth((path, options) => hubbyApi(hubby).api(path, options), hubby)
 		// its tasks (server docs/plan-tasks.md): its capabilities' calls, as the hubby (the server
 		// checks what it declares); the host keeps the tasks the frame asked about, and pushes the
 		// changes of those it follows
@@ -235,7 +235,12 @@ export function HubbyHost({ hubby, headless = false, background = false }: { hub
 				const connection = (options as { connection?: unknown } | undefined)?.connection
 				return oauth.connect(String(provider), { connection: typeof connection === 'string' ? connection : undefined })
 			},
-			'oauth.accessToken': (connection: unknown) => oauth.accessToken(String(connection)),
+			'oauth.accessToken': async (connection: unknown) => {
+				const token = await oauth.accessToken(String(connection))
+				// its own providers' tokens go in its net.fetch calls only (server docs/plan-net.md C3)
+				if (token.own) throw new Error('This connection\'s token stays with the app: call its API with net.fetch')
+				return token
+			},
 			'tasks.start': async (path: unknown, options: unknown) => {
 				if (typeof path !== 'string' || !path.startsWith('/api/cap/')) throw new Error('a task is a capability\'s call (/api/cap/…)')
 				const o = (options ?? {}) as { method?: unknown, body?: unknown, headers?: unknown }
@@ -403,7 +408,7 @@ export function HubbyHost({ hubby, headless = false, background = false }: { hub
 			},
 			// external APIs and their pictures, called by this device within the hubby's hubby.json
 			// "net" and its net:<host> scopes, a host never allowed asked then (server docs/plan-net.md)
-			'net.fetch': (api: unknown, path: unknown, init: unknown) => netFetch(platform.net, hubby, api, path, init, allowNet, relayNet),
+			'net.fetch': (api: unknown, path: unknown, init: unknown) => netFetch(platform.net, hubby, api, path, init, allowNet, relayNet, provider => oauth.ownToken(provider)),
 			'net.mediaUrl': (url: unknown) => netMediaUrl(platform.net, hubby, url, allowNet),
 			// image vectors of pictures and clips on the Hubbyware server (its media proxy), by the
 			// desktop's GPU (scope app:ai: docs/plan-auto-desktop.md); the first use asks the user

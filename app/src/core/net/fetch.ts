@@ -125,11 +125,31 @@ export interface NetRelayRequest {
 /** The server's relay, as the hubby (its token): for an API carrying its publisher's secret (N4). */
 export type NetRelay = (api: string, request: NetRelayRequest) => Promise<NetFetchResult>
 
-export async function netFetch(host: NetHostApi | null, hubby: string, apiName: unknown, path: unknown, init: unknown, allow: NetAllow, relay: NetRelay | null = null): Promise<NetFetchResult> {
+/** The token of the hubby's connection at one of its own providers (C3): null when it has none. */
+export type NetConnectionToken = (provider: string) => Promise<string | null>
+
+/** The connections an API's declaration names (`{connection:<provider>}`). */
+function connectionNames(api: NetApi): string[] {
+	const names = new Set<string>()
+	for (const v of [...Object.values(api.headers), ...Object.values(api.query)]) {
+		for (const m of v.matchAll(/\{connection:([a-z0-9_-]+)\}/gi)) names.add(m[1])
+	}
+	return [...names]
+}
+
+const fillConnections = (value: string, tokens: Map<string, string>) =>
+	value.replace(/\{connection:([a-z0-9_-]+)\}/gi, (_, name: string) => tokens.get(name) ?? '')
+
+async function digest(text: string): Promise<string> {
+	const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
+	return Array.from(bytes.slice(0, 8), b => b.toString(16).padStart(2, '0')).join('')
+}
+
+export async function netFetch(host: NetHostApi | null, hubby: string, apiName: unknown, path: unknown, init: unknown, allow: NetAllow, relay: NetRelay | null = null, connectionToken: NetConnectionToken | null = null): Promise<NetFetchResult> {
 	const api = typeof apiName === 'string' ? netOf(hubby)?.apis.get(apiName) : undefined
 	if (!api) throw fail('undeclared', `${String(apiName)} is not an API of the hubby's hubby.json "net"`)
 	const kinds = credentialKinds(api)
-	if (kinds.has('connection')) throw fail('credential_unavailable', 'connections are not available yet')
+	if (kinds.has('connection') && kinds.has('secret')) throw fail('invalid', `${api.name} takes its publisher's secret or the user's connection, not both`)
 	// its publisher's key: only the server has it, the call goes through it (N4)
 	const keyed = kinds.has('secret')
 	if (keyed ? !relay : !host) throw fail('unavailable', 'external APIs are not reachable from this device')
@@ -157,9 +177,23 @@ export async function netFetch(host: NetHostApi | null, hubby: string, apiName: 
 	// the declared headers win (the server puts a secret in, never this device)
 	for (const [k, v] of Object.entries(api.headers)) headers[k.toLowerCase()] = v
 
+	// the user's connection at its own provider: its token, put in by this device (C3)
+	const tokens = new Map<string, string>()
+	for (const name of connectionNames(api)) {
+		const token = connectionToken ? await connectionToken(name) : null
+		if (!token) throw fail('not_connected', `no ${name} account connected: connect one first (oauth.connect('${name}'))`)
+		tokens.set(name, token)
+	}
+
 	const relative = url.pathname.slice(api.base.pathname.replace(/\/$/, '').length) || '/'
 	const useCache = cacheable(api, method, relative) && host !== null
-	const cacheKey = `${hubby}\n${api.name}\n${method}\n${url.href}\n${JSON.stringify(Object.entries(headers).sort())}\n${body ?? ''}`
+	// the placeholders in the key, never a token (a short hash of them keeps two accounts' answers apart)
+	const who = tokens.size ? await digest([...tokens.values()].join('\n')) : ''
+	const cacheKey = `${hubby}\n${api.name}\n${method}\n${url.href}\n${JSON.stringify(Object.entries(headers).sort())}\n${body ?? ''}\n${who}`
+	if (tokens.size) {
+		for (const k of Object.keys(headers)) headers[k] = fillConnections(headers[k], tokens)
+		for (const [k, v] of [...url.searchParams]) if (v.includes('{connection:')) url.searchParams.set(k, fillConnections(v, tokens))
+	}
 	if (useCache) {
 		const hit = await host!.cacheGet(cacheKey)
 		if (hit) return { status: hit.status, headers: hit.headers, body: hit.body, cached: true }

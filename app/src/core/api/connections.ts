@@ -11,6 +11,9 @@ export interface Connection {
 	createdAt: string
 	lastUsedAt: string | null
 	lastError: string | null
+	/** a hubby's own provider (server docs/plan-net.md § 3 bis): its label, and that hubby */
+	label?: string
+	hubby?: string
 }
 
 export interface ConnectProvider {
@@ -24,8 +27,13 @@ export function fetchConnections() {
 	return api<{ data: { connections: Connection[]; providers: ConnectProvider[] } }>('/api/hub/connections').then(r => r.data)
 }
 
-export function removeConnection(id: string) {
-	return api<{ ok: true }>(`/api/hub/connections/${encodeURIComponent(id)}`, { method: 'DELETE' })
+/** Said when a connection is removed here: the hubbies' hosts drop the tokens they hold of it. */
+export const CONNECTIONS_CHANGED = 'hub:connections-changed'
+
+export async function removeConnection(id: string) {
+	const out = await api<{ ok: true }>(`/api/hub/connections/${encodeURIComponent(id)}`, { method: 'DELETE' })
+	window.dispatchEvent(new Event(CONNECTIONS_CHANGED))
+	return out
 }
 
 /** How a consent started from here ended. */

@@ -103,11 +103,23 @@ test('fetch: waits within its rate', async () => {
 	assert.ok(Date.now() - start >= 950)
 })
 
-test('fetch: a credential it cannot put in yet is never sent', async () => {
-	declareNet('cred', { apis: { x: { base: 'https://api.example.com', headers: { Authorization: 'Bearer {connection:x}' } } } })
+test('fetch: an API with the user\'s connection: its token put in by the device, never cached by it', async () => {
+	declareNet('cred', { apis: { x: { base: 'https://api.example.com', headers: { Authorization: 'Bearer {connection:x}' }, cache: { default: '1h' } } } })
 	const { host, requests } = fakeHost()
-	await rejects(netFetch(host, 'cred', 'x', '/a', {}, yes), 'credential_unavailable')
+	// none connected: never sent
+	await rejects(netFetch(host, 'cred', 'x', '/a', {}, yes), 'not_connected')
+	await rejects(netFetch(host, 'cred', 'x', '/a', {}, yes, null, async () => null), 'not_connected')
 	assert.equal(requests.length, 0)
+
+	assert.equal((await netFetch(host, 'cred', 'x', '/a', {}, yes, null, async () => 'tok-A')).cached, false)
+	assert.equal(requests[0].headers?.authorization, 'Bearer tok-A')
+	assert.equal((await netFetch(host, 'cred', 'x', '/a', {}, yes, null, async () => 'tok-A')).cached, true)
+	// another account's token: not its answer
+	assert.equal((await netFetch(host, 'cred', 'x', '/a', {}, yes, null, async () => 'tok-B')).cached, false)
+	assert.equal(requests[1].headers?.authorization, 'Bearer tok-B')
+	// both kinds on one API: refused
+	declareNet('both', { apis: { y: { base: 'https://api.example.com', headers: { A: '{secret:s}', B: '{connection:c}' } } } })
+	await rejects(netFetch(host, 'both', 'y', '/a', {}, yes, async () => ({ status: 200, headers: {}, body: '', cached: false }), async () => 't'), 'invalid')
 })
 
 test('fetch: an API with its publisher\'s secret goes through the server, its own part only', async () => {

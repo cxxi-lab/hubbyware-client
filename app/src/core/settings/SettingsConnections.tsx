@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@cxxi-lab/hubbyware-ui'
+import { HUBBY_MANIFESTS } from '@core/hubby/registry'
 import { fetchConnections, reconnect, removeConnection, type ConnectProvider, type Connection } from '@core/api/connections'
 import { errorMessage } from '@core/api/client'
 
@@ -69,18 +70,20 @@ export function SettingsConnections() {
 							<div className="flex-1 min-w-0">
 								<div className="text-sm text-white truncate">{c.email}</div>
 								<div className="text-xs text-steel-400">
-									{provider?.label ?? c.provider}
+									{c.label ?? provider?.label ?? c.provider}
+									{c.hubby && ` · ${HUBBY_MANIFESTS.find(m => m.id === c.hubby)?.label ?? c.hubby} only`}
 									{c.lastUsedAt && ` · used ${new Date(c.lastUsedAt).toLocaleDateString()}`}
 								</div>
 								<ul className="m-0 mt-1 p-0 list-none text-xs text-steel-300">
-									{c.scopes.length === 0 && <li>No access granted</li>}
+									{c.scopes.length === 0 && !c.hubby && <li>No access granted</li>}
 									{c.scopes.map(s => <li key={s.scope} title={s.scope}>{s.label}</li>)}
 								</ul>
 								{c.lastError && <div className="text-xs text-red-300 truncate" title={c.lastError}>{c.lastError}</div>}
 							</div>
-							<Button label="Reconnect" color="secondary"
+							{/* a hubby's own provider is connected again from that hubby */}
+							{!c.hubby && <Button label="Reconnect" color="secondary"
 								isLoading={busy === `${c.id}/reconnect`} isDisabled={busy !== null || provider?.configured === false}
-								onClick={() => void consent(`${c.id}/reconnect`, c.provider, c.id)} />
+								onClick={() => void consent(`${c.id}/reconnect`, c.provider, c.id)} />}
 							<Button label="Disconnect" color="secondary" isLoading={busy === `${c.id}/remove`} isDisabled={busy !== null}
 								onClick={() => void run(`${c.id}/remove`, () => removeConnection(c.id))} />
 						</div>

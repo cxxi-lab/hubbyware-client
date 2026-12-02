@@ -570,7 +570,9 @@ export const ai = {
 /**
  * A refused or failed call to an external API: its `code` — `undeclared` (not in hubby.json "net"),
  * `invalid`, `unavailable` (not from this device), `scope_denied`, `rate_limited`, `net_private`,
- * `timeout`, `too_large`, `network`, `credential_unavailable`.
+ * `timeout`, `too_large`, `network`, `credential_unavailable` (its publisher's secret not set),
+ * `not_connected` (an API with `{connection:<provider>}`: the user has no account connected at
+ * that provider of the hubby's hubby.json "connect" yet: offer `oauth.connect(provider)`).
  */
 export class NetError extends Error {
 	constructor(readonly code: string, message: string) {
@@ -758,6 +760,9 @@ export interface OAuthConnection { id: string, provider: string, email: string, 
 /**
  * The account's connections at a provider (Google, Microsoft), for what the hubby declares
  * (hubby.json `oauth`; the account allowing it `app:oauth:<provider>`): through the host, as the hubby.
+ * Also its own providers (hubby.json `connect.providers`: an approval on the provider's page, or the
+ * user's key, asked by the app): `connect(provider)` connects one; their tokens stay with the app,
+ * which puts them in the hubby's `net.fetch` calls (`{connection:<provider>}`), never in `accessToken`.
  */
 export const oauth = {
 	connections: () => call<OAuthConnection[]>('oauth.connections'),
