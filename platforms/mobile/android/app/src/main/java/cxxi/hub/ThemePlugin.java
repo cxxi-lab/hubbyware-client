@@ -37,17 +37,11 @@ public class ThemePlugin extends Plugin {
     /** As app/src/core/theme/theme.ts (ACCENTS); the first is the default. */
     private static final List<String> ACCENTS = Arrays.asList("blue", "green", "teal", "purple", "red", "orange", "yellow");
 
-    /** The accents' colours, as ACCENTS in app/src/core/theme/theme.ts. */
-    private static final int[] ACCENT_COLORS = {
-        Color.parseColor("#579dff"), Color.parseColor("#2ecc71"), Color.parseColor("#1abc9c"), Color.parseColor("#9b59b6"),
-        Color.parseColor("#e74c3c"), Color.parseColor("#e67e22"), Color.parseColor("#f1c40f"),
-    };
-
-    /** The colour of the accent last chosen: the notifications' icon is tinted with it, like the launcher icon. */
-    static int accentColor(Context context) {
-        int i = ACCENTS.indexOf(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("accent", "blue"));
-        return ACCENT_COLORS[Math.max(0, i)];
-    }
+    /**
+     * The notifications' colour: the launcher icon's background, so that launchers drawing the icon
+     * on a tile of that colour (Honor's MagicOS) show the launcher icon's look.
+     */
+    static final int NOTIFICATION_COLOR = Color.parseColor("#1E2025");
 
     private static final int[] NOTIFICATION_ICONS = {
         R.drawable.ic_stat_hub_blue, R.drawable.ic_stat_hub_green, R.drawable.ic_stat_hub_teal, R.drawable.ic_stat_hub_purple,
@@ -55,8 +49,9 @@ public class ThemePlugin extends Plugin {
     };
 
     /**
-     * The notifications' icon: the logo's ring in the accent's launcher colour. Some phones (Honor's
-     * MagicOS) show it as drawn, ignoring setColor; stock Android masks it to white and tints it.
+     * The notifications' icon: the logo's ring in the accent's launcher colour, a bitmap (PNG): a
+     * coloured bitmap is shown as drawn where a vector one is always taken for a grayscale mask and
+     * painted white. The status bar keeps only its shape.
      */
     static int notificationIcon(Context context) {
         int i = ACCENTS.indexOf(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("accent", "blue"));
