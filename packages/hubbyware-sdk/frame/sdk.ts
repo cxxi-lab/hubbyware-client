@@ -565,6 +565,93 @@ export const ai = {
 	}
 }
 
+// --- external APIs (server docs/plan-net.md) ---
+
+/**
+ * A refused or failed call to an external API: its `code` — `undeclared` (not in hubby.json "net"),
+ * `invalid`, `unavailable` (not from this device), `scope_denied`, `rate_limited`, `net_private`,
+ * `timeout`, `too_large`, `network`, `credential_unavailable`.
+ */
+export class NetError extends Error {
+	constructor(readonly code: string, message: string) {
+		super(message)
+		this.name = 'NetError'
+	}
+}
+
+const netFailure = (err: unknown): Error => {
+	const message = err instanceof Error ? err.message : String(err)
+	const m = /^([a-z_]+): ([\s\S]*)$/.exec(message)
+	return m ? new NetError(m[1], m[2]) : (err instanceof Error ? err : new Error(message))
+}
+
+export interface NetFetchInit {
+	/** GET by default */
+	method?: string
+	/** added to the address (the parameters the hubby.json declares win) */
+	query?: Record<string, string | number | boolean>
+	headers?: Record<string, string>
+	/** a string as is, anything else as JSON */
+	body?: unknown
+}
+
+export interface NetResponse {
+	status: number
+	ok: boolean
+	headers: Record<string, string>
+	/** answered from this device's cache */
+	cached: boolean
+	text(): string
+	json<T = unknown>(): T
+}
+
+export const net = {
+	/**
+	 * Calls one of the external APIs the hubby declares (hubby.json "net": its base, rate, cache),
+	 * from this device: `path` is under the API's base (`/search/movie`). A status of 4xx/5xx is an
+	 * answer (`ok` false), not an error; a refused or failed call throws a NetError. Over its rate,
+	 * the call waits (and is tried once more after the delay the device gives).
+	 */
+	async fetch(api: string, path: string, init: NetFetchInit = {}): Promise<NetResponse> {
+		for (let attempt = 0; ; attempt++) {
+			try {
+				const r = await call<{ status: number, headers: Record<string, string>, body: string, cached: boolean }>('net.fetch', api, path, init)
+				return { status: r.status, ok: r.status >= 200 && r.status < 300, headers: r.headers, cached: r.cached, text: () => r.body, json: <T>() => JSON.parse(r.body) as T }
+			}
+			catch (err) {
+				const failure = netFailure(err)
+				const wait = failure instanceof NetError && failure.code === 'rate_limited' ? Number(/retry in (\d+) s/.exec(failure.message)?.[1] ?? 0) : 0
+				if (attempt > 0 || wait <= 0 || wait > 30) throw failure
+				await new Promise(resolve => setTimeout(resolve, wait * 1000))
+			}
+		}
+	},
+	/**
+	 * The address to show a picture of an image host the hubby declares (hubby.json "net" media):
+	 * fetched and kept by this device, served to the frame (an <img src>).
+	 */
+	async mediaUrl(url: string): Promise<string> {
+		try {
+			return await call<string>('net.mediaUrl', url)
+		}
+		catch (err) {
+			throw netFailure(err)
+		}
+	}
+}
+
+/** `net.mediaUrl` as a hook: null until ready, or when the picture can't be shown. */
+export function useMediaUrl(url: string | null | undefined): string | null {
+	const [src, setSrc] = useState<{ url: string, src: string | null } | null>(null)
+	useEffect(() => {
+		if (!url) return
+		let live = true
+		net.mediaUrl(url).then(s => { if (live) setSrc({ url, src: s }) }, () => { if (live) setSrc({ url, src: null }) })
+		return () => { live = false }
+	}, [url])
+	return url && src?.url === url ? src.src : null
+}
+
 /** Called with a document's id each time one of the collection changes (here or elsewhere). */
 export function watchCollection(name: string, listener: (id: string) => void): () => void {
 	let set = changeListeners.get(name)
