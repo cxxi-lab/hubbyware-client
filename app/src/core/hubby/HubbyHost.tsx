@@ -8,7 +8,7 @@ import { hubbyApi } from './tokens'
 import type { Task } from '@core/api/tasks'
 import { hasScope, useHubbyScopes } from '@core/hubbies/scopes'
 import { useBackHandler, useMediaQuery } from '@cxxi-lab/hubbyware-ui'
-import { netFetch, netMediaUrl } from '@core/net/fetch'
+import { netFetch, netMediaUrl, type NetFetchResult, type NetRelay } from '@core/net/fetch'
 import { allowNetHost } from '@core/net/NetConsent'
 import { platform } from '@platform'
 import { PROTOCOL, type Envelope, type GuestMessage, type HostMessage } from '@cxxi-lab/hubbyware-sdk/protocol'
@@ -134,6 +134,18 @@ export function HubbyHost({ hubby, headless = false, background = false }: { hub
 
 	useEffect(() => {
 		const granted = (scope: string) => hasScope(state.current.scopes, hubby, scope)
+		// a call to an API carrying its publisher's secret: made by the server (server docs/plan-net.md N4)
+		const relayNet: NetRelay = async (netApi, request) => {
+			try {
+				const out = await caller.api<{ data: NetFetchResult }>(`/api/cap/net/${netApi}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request) })
+				return out.data
+			}
+			catch (err) {
+				// its refusals are already `<code>: <message>`
+				if (err instanceof ApiError) throw new Error(err.detail && /^[a-z_]+: /.test(err.detail) ? err.detail : `unavailable: the server answered ${err.status}`)
+				throw new Error(`unavailable: ${err instanceof Error ? err.message : 'the server is not reachable'}`)
+			}
+		}
 		const allowNet = (host: string) => allowNetHost(hubby, host, () => state.current.scopes)
 		const embedMedia = async (kind: 'embedImages' | 'embedVideo', request: unknown) => {
 			if (!granted('app:ai')) throw new Error('scope_denied: app:ai')
@@ -391,7 +403,7 @@ export function HubbyHost({ hubby, headless = false, background = false }: { hub
 			},
 			// external APIs and their pictures, called by this device within the hubby's hubby.json
 			// "net" and its net:<host> scopes, a host never allowed asked then (server docs/plan-net.md)
-			'net.fetch': (api: unknown, path: unknown, init: unknown) => netFetch(platform.net, hubby, api, path, init, allowNet),
+			'net.fetch': (api: unknown, path: unknown, init: unknown) => netFetch(platform.net, hubby, api, path, init, allowNet, relayNet),
 			'net.mediaUrl': (url: unknown) => netMediaUrl(platform.net, hubby, url, allowNet),
 			// image vectors of pictures and clips on the Hubbyware server (its media proxy), by the
 			// desktop's GPU (scope app:ai: docs/plan-auto-desktop.md); the first use asks the user

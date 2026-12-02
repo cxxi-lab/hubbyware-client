@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { NetCacheEntry, NetHostApi, NetHostRequest, NetHostResponse } from '../../platform/types'
 import { declareNet, parseDuration, parseNet, parseRate } from './declaration'
-import { netFetch, netMediaUrl } from './fetch'
+import { netFetch, netMediaUrl, type NetRelayRequest } from './fetch'
 
 function fakeHost(answer: (req: NetHostRequest) => Partial<NetHostResponse> = () => ({})) {
 	const cache = new Map<string, NetCacheEntry>()
@@ -108,6 +108,25 @@ test('fetch: a credential it cannot put in yet is never sent', async () => {
 	const { host, requests } = fakeHost()
 	await rejects(netFetch(host, 'cred', 'x', '/a', {}, yes), 'credential_unavailable')
 	assert.equal(requests.length, 0)
+})
+
+test('fetch: an API with its publisher\'s secret goes through the server, its own part only', async () => {
+	declareNet('keyed', { apis: { k: { base: 'https://api.example.com/3', headers: { Authorization: 'Bearer {secret:k}' }, query: { lang: 'fr' }, cache: { default: '1h' } } } })
+	const { host, requests } = fakeHost()
+	const relayed: Array<[string, NetRelayRequest]> = []
+	const relay = async (api: string, req: NetRelayRequest) => {
+		relayed.push([api, req])
+		return { status: 200, headers: {}, body: 'ok', cached: false }
+	}
+	const init = { query: { q: 'Dune', lang: 'en', steal: '{secret:k}' }, headers: { Accept: 'x', 'X-Ask': '{secret:k}' } }
+	assert.equal((await netFetch(host, 'keyed', 'k', '/search', init, yes, relay)).body, 'ok')
+	assert.equal(requests.length, 0)
+	assert.deepEqual(relayed, [['k', { method: 'GET', path: '/search', query: { q: 'Dune' }, headers: { accept: 'x' }, body: null }]])
+	// kept on the device too
+	assert.equal((await netFetch(host, 'keyed', 'k', '/search', init, yes, relay)).cached, true)
+	assert.equal(relayed.length, 1)
+	// no relay (no account): unreachable
+	await rejects(netFetch(host, 'keyed', 'k', '/search', {}, yes, null), 'unavailable')
 })
 
 test('mediaUrl: a frame path for a declared image host only', async () => {

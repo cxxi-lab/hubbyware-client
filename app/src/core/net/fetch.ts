@@ -72,10 +72,18 @@ function address(api: NetApi, path: unknown, query: NetFetchInit['query']): URL 
 	return url
 }
 
-function credentials(values: Record<string, string>): void {
-	for (const v of Object.values(values)) {
-		if (CREDENTIAL.test(v)) throw fail('credential_unavailable', 'connections and publisher secrets are not available yet')
+/** The credentials an API's declaration names, by kind. */
+function credentialKinds(api: NetApi): Set<string> {
+	const kinds = new Set<string>()
+	for (const v of [...Object.values(api.headers), ...Object.values(api.query)]) {
+		for (const m of v.matchAll(/\{(secret|connection):[a-z0-9_-]+\}/gi)) kinds.add(m[1].toLowerCase())
 	}
+	return kinds
+}
+
+/** A hubby's own header or parameter may not ask for a credential: only the declared ones are filled. */
+function withoutCredentials(values: Record<string, string>): Record<string, string> {
+	return Object.fromEntries(Object.entries(values).filter(([, v]) => !CREDENTIAL.test(v)))
 }
 
 // --- cache (N6) ---
@@ -105,15 +113,31 @@ function lifetime(api: NetApi, path: string, headers: Record<string, string>): n
 /** Whether the account allows the hubby this host (its `net:<host>` scope, asked if need be). */
 export type NetAllow = (host: string) => Promise<boolean>
 
-export async function netFetch(host: NetHostApi | null, hubby: string, apiName: unknown, path: unknown, init: unknown, allow: NetAllow): Promise<NetFetchResult> {
-	if (!host) throw fail('unavailable', 'external APIs are not reachable from this device')
+/** What the server's relay is sent (server /api/cap/net/{api}): the hubby's own part of the call. */
+export interface NetRelayRequest {
+	method: string
+	path: string
+	query: Record<string, string>
+	headers: Record<string, string>
+	body: string | null
+}
+
+/** The server's relay, as the hubby (its token): for an API carrying its publisher's secret (N4). */
+export type NetRelay = (api: string, request: NetRelayRequest) => Promise<NetFetchResult>
+
+export async function netFetch(host: NetHostApi | null, hubby: string, apiName: unknown, path: unknown, init: unknown, allow: NetAllow, relay: NetRelay | null = null): Promise<NetFetchResult> {
 	const api = typeof apiName === 'string' ? netOf(hubby)?.apis.get(apiName) : undefined
 	if (!api) throw fail('undeclared', `${String(apiName)} is not an API of the hubby's hubby.json "net"`)
+	const kinds = credentialKinds(api)
+	if (kinds.has('connection')) throw fail('credential_unavailable', 'connections are not available yet')
+	// its publisher's key: only the server has it, the call goes through it (N4)
+	const keyed = kinds.has('secret')
+	if (keyed ? !relay : !host) throw fail('unavailable', 'external APIs are not reachable from this device')
 	if (!await allow(api.base.hostname)) throw fail('scope_denied', `net:${api.base.hostname}`)
 	const options = (init ?? {}) as NetFetchInit
 	const method = (typeof options.method === 'string' ? options.method : 'GET').toUpperCase()
 	const url = address(api, path, options.query)
-	const headers: Record<string, string> = {}
+	let headers: Record<string, string> = {}
 	for (const [k, v] of Object.entries(options.headers ?? {})) {
 		if (typeof v === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(k)) headers[k.toLowerCase()] = v
 	}
@@ -125,17 +149,30 @@ export async function netFetch(host: NetHostApi | null, hubby: string, apiName: 
 			headers['content-type'] ??= 'application/json'
 		}
 	}
-	// the declared headers win, their credentials put in by this device or the server (phases 4, 5)
+	headers = withoutCredentials(headers)
+	for (const [k, v] of [...url.searchParams]) if (CREDENTIAL.test(v) && !(k in api.query)) url.searchParams.delete(k)
+	// the hubby's own part (what the server's relay is sent: it applies the declaration itself)
+	const own = { ...headers }
+	const ownQuery = Object.fromEntries([...url.searchParams].filter(([k]) => !(k in api.query)))
+	// the declared headers win (the server puts a secret in, never this device)
 	for (const [k, v] of Object.entries(api.headers)) headers[k.toLowerCase()] = v
-	credentials(headers)
-	credentials(Object.fromEntries(url.searchParams))
 
 	const relative = url.pathname.slice(api.base.pathname.replace(/\/$/, '').length) || '/'
-	const useCache = cacheable(api, method, relative)
+	const useCache = cacheable(api, method, relative) && host !== null
 	const cacheKey = `${hubby}\n${api.name}\n${method}\n${url.href}\n${JSON.stringify(Object.entries(headers).sort())}\n${body ?? ''}`
 	if (useCache) {
-		const hit = await host.cacheGet(cacheKey)
+		const hit = await host!.cacheGet(cacheKey)
 		if (hit) return { status: hit.status, headers: hit.headers, body: hit.body, cached: true }
+	}
+
+	if (keyed) {
+		// the server applies the declaration again, and the API's rate (shared by every account)
+		const result = await relay!(api.name, { method, path: relative, query: ownQuery, headers: own, body })
+		if (useCache && result.status >= 200 && result.status < 300) {
+			const ttl = lifetime(api, relative, result.headers)
+			if (ttl > 0) await host!.cachePut(cacheKey, { status: result.status, headers: result.headers, body: result.body }, ttl)
+		}
+		return result
 	}
 
 	let current = url
@@ -144,7 +181,7 @@ export async function netFetch(host: NetHostApi | null, hubby: string, apiName: 
 	let response: NetHostResponse | null = null
 	for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
 		if (api.rate) await acquire(`${hubby}\n${api.name}`, api.rate)
-		const out = await host.request({ url: current.href, method: verb, headers, body: payload })
+		const out = await host!.request({ url: current.href, method: verb, headers, body: payload })
 		if (!out.ok) throw fail(out.code, out.message)
 		response = out.response
 		const location = response.headers.location
@@ -161,7 +198,7 @@ export async function netFetch(host: NetHostApi | null, hubby: string, apiName: 
 	const result = response!
 	if (useCache && result.status >= 200 && result.status < 300) {
 		const ttl = lifetime(api, relative, result.headers)
-		if (ttl > 0) await host.cachePut(cacheKey, { status: result.status, headers: result.headers, body: result.body }, ttl)
+		if (ttl > 0) await host!.cachePut(cacheKey, { status: result.status, headers: result.headers, body: result.body }, ttl)
 	}
 	return { status: result.status, headers: result.headers, body: result.body, cached: false }
 }
