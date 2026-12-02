@@ -37,6 +37,18 @@ public class ThemePlugin extends Plugin {
     /** As app/src/core/theme/theme.ts (ACCENTS); the first is the default. */
     private static final List<String> ACCENTS = Arrays.asList("blue", "green", "teal", "purple", "red", "orange", "yellow");
 
+    /** The accents' colours, as ACCENTS in app/src/core/theme/theme.ts. */
+    private static final int[] ACCENT_COLORS = {
+        Color.parseColor("#579dff"), Color.parseColor("#2ecc71"), Color.parseColor("#1abc9c"), Color.parseColor("#9b59b6"),
+        Color.parseColor("#e74c3c"), Color.parseColor("#e67e22"), Color.parseColor("#f1c40f"),
+    };
+
+    /** The colour of the accent last chosen: the notifications' icon is tinted with it, like the launcher icon. */
+    static int accentColor(Context context) {
+        int i = ACCENTS.indexOf(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("accent", "blue"));
+        return ACCENT_COLORS[Math.max(0, i)];
+    }
+
     private static String alias(String accent) {
         return "cxxi.hub.Launcher" + Character.toUpperCase(accent.charAt(0)) + accent.substring(1);
     }

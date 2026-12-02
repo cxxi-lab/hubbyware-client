@@ -49,6 +49,7 @@ public class HubMessagingService extends FirebaseMessagingService {
         String body = data.get("body");
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_hub)
+            .setColor(ThemePlugin.accentColor(this))
             .setContentTitle(data.get("title"))
             .setContentText(body == null || body.isEmpty() ? null : body)
             .setAutoCancel(true)
