@@ -49,6 +49,20 @@ public class ThemePlugin extends Plugin {
         return ACCENT_COLORS[Math.max(0, i)];
     }
 
+    private static final int[] NOTIFICATION_ICONS = {
+        R.drawable.ic_stat_hub_blue, R.drawable.ic_stat_hub_green, R.drawable.ic_stat_hub_teal, R.drawable.ic_stat_hub_purple,
+        R.drawable.ic_stat_hub_red, R.drawable.ic_stat_hub_orange, R.drawable.ic_stat_hub_yellow,
+    };
+
+    /**
+     * The notifications' icon: the logo's ring in the accent's launcher colour. Some phones (Honor's
+     * MagicOS) show it as drawn, ignoring setColor; stock Android masks it to white and tints it.
+     */
+    static int notificationIcon(Context context) {
+        int i = ACCENTS.indexOf(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("accent", "blue"));
+        return NOTIFICATION_ICONS[Math.max(0, i)];
+    }
+
     private static String alias(String accent) {
         return "cxxi.hub.Launcher" + Character.toUpperCase(accent.charAt(0)) + accent.substring(1);
     }

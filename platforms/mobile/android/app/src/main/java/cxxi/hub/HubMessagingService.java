@@ -48,7 +48,7 @@ public class HubMessagingService extends FirebaseMessagingService {
         boolean alert = "1".equals(data.get("alert"));
         String body = data.get("body");
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_hub)
+            .setSmallIcon(ThemePlugin.notificationIcon(this))
             .setColor(ThemePlugin.accentColor(this))
             .setContentTitle(data.get("title"))
             .setContentText(body == null || body.isEmpty() ? null : body)

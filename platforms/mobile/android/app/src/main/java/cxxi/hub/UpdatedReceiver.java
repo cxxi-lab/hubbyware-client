@@ -73,7 +73,7 @@ public class UpdatedReceiver extends BroadcastReceiver {
             version = "";
         }
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_hub)
+            .setSmallIcon(ThemePlugin.notificationIcon(context))
             .setColor(ThemePlugin.accentColor(context))
             .setContentTitle("Hubbyware updated")
             .setContentText((version == null || version.isEmpty() ? "The new version" : "Version " + version) + " is ready: tap to open.")
