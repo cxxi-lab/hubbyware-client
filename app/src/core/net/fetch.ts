@@ -102,10 +102,14 @@ function lifetime(api: NetApi, path: string, headers: Record<string, string>): n
 
 // --- the call ---
 
-export async function netFetch(host: NetHostApi | null, hubby: string, apiName: unknown, path: unknown, init: unknown): Promise<NetFetchResult> {
+/** Whether the account allows the hubby this host (its `net:<host>` scope, asked if need be). */
+export type NetAllow = (host: string) => Promise<boolean>
+
+export async function netFetch(host: NetHostApi | null, hubby: string, apiName: unknown, path: unknown, init: unknown, allow: NetAllow): Promise<NetFetchResult> {
 	if (!host) throw fail('unavailable', 'external APIs are not reachable from this device')
 	const api = typeof apiName === 'string' ? netOf(hubby)?.apis.get(apiName) : undefined
 	if (!api) throw fail('undeclared', `${String(apiName)} is not an API of the hubby's hubby.json "net"`)
+	if (!await allow(api.base.hostname)) throw fail('scope_denied', `net:${api.base.hostname}`)
 	const options = (init ?? {}) as NetFetchInit
 	const method = (typeof options.method === 'string' ? options.method : 'GET').toUpperCase()
 	const url = address(api, path, options.query)
@@ -163,7 +167,7 @@ export async function netFetch(host: NetHostApi | null, hubby: string, apiName: 
 }
 
 /** The path, in the hubby's frame, of a picture on an image host it declares (SDK `net.mediaUrl`). */
-export async function netMediaUrl(host: NetHostApi | null, hubby: string, url: unknown): Promise<string> {
+export async function netMediaUrl(host: NetHostApi | null, hubby: string, url: unknown, allow: NetAllow): Promise<string> {
 	if (!host) throw fail('unavailable', 'external pictures are not reachable from this device')
 	let parsed: URL
 	try {
@@ -174,6 +178,7 @@ export async function netMediaUrl(host: NetHostApi | null, hubby: string, url: u
 	}
 	if (parsed.protocol !== 'https:' || parsed.username || parsed.password) throw fail('invalid', 'a picture\'s https address')
 	if (!netOf(hubby)?.media.has(parsed.hostname)) throw fail('undeclared', `${parsed.hostname} is not an image host of the hubby's hubby.json "net"`)
+	if (!await allow(parsed.hostname)) throw fail('scope_denied', `net:${parsed.hostname}`)
 	const path = await host.mediaPath(hubby, parsed.href)
 	if (!path) throw fail('invalid', 'a picture\'s https address')
 	return path

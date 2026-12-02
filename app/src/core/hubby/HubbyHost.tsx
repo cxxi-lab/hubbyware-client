@@ -9,6 +9,7 @@ import type { Task } from '@core/api/tasks'
 import { hasScope, useHubbyScopes } from '@core/hubbies/scopes'
 import { useBackHandler, useMediaQuery } from '@cxxi-lab/hubbyware-ui'
 import { netFetch, netMediaUrl } from '@core/net/fetch'
+import { allowNetHost } from '@core/net/NetConsent'
 import { platform } from '@platform'
 import { PROTOCOL, type Envelope, type GuestMessage, type HostMessage } from '@cxxi-lab/hubbyware-sdk/protocol'
 import { onPageReselect, setHubbyLiveNav, setHubbyNav } from './navs'
@@ -133,6 +134,7 @@ export function HubbyHost({ hubby, headless = false, background = false }: { hub
 
 	useEffect(() => {
 		const granted = (scope: string) => hasScope(state.current.scopes, hubby, scope)
+		const allowNet = (host: string) => allowNetHost(hubby, host, () => state.current.scopes)
 		const embedMedia = async (kind: 'embedImages' | 'embedVideo', request: unknown) => {
 			if (!granted('app:ai')) throw new Error('scope_denied: app:ai')
 			const run = platform.localAi?.[kind]
@@ -388,9 +390,9 @@ export function HubbyHost({ hubby, headless = false, background = false }: { hub
 				}
 			},
 			// external APIs and their pictures, called by this device within the hubby's hubby.json
-			// "net" (server docs/plan-net.md); its net:<host> scopes come with phase 3
-			'net.fetch': (api: unknown, path: unknown, init: unknown) => netFetch(platform.net, hubby, api, path, init),
-			'net.mediaUrl': (url: unknown) => netMediaUrl(platform.net, hubby, url),
+			// "net" and its net:<host> scopes, a host never allowed asked then (server docs/plan-net.md)
+			'net.fetch': (api: unknown, path: unknown, init: unknown) => netFetch(platform.net, hubby, api, path, init, allowNet),
+			'net.mediaUrl': (url: unknown) => netMediaUrl(platform.net, hubby, url, allowNet),
 			// image vectors of pictures and clips on the Hubbyware server (its media proxy), by the
 			// desktop's GPU (scope app:ai: docs/plan-auto-desktop.md); the first use asks the user
 			'ai.embedImages': (request: unknown) => embedMedia('embedImages', request),

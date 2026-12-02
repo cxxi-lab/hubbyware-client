@@ -7,6 +7,7 @@ import { TopBar } from '@core/layout/TopBar'
 import { HubbyUpdates } from '@core/hubby/HubbyUpdates'
 import { HubbyApiFrames } from '@core/hubby/HubbyApiFrames'
 import { ModelConsent } from '@core/ai/ModelConsent'
+import { NetConsent } from '@core/net/NetConsent'
 import { AgentConfirm } from '@core/ai/AgentConfirm'
 import { startAgentBridge } from '@core/ai/agentBridge'
 import { startRemote } from '@core/ai/remote'
@@ -249,6 +250,7 @@ export function AppLayout() {
 			<HubbyUpdates activeHubby={activeDomain?.id ?? null} />
 			<HubbyApiFrames />
 			<ModelConsent />
+			<NetConsent />
 			<AgentConfirm />
 			{/* on phones the hubby nav is a bar under the content (column, the bar last) */}
 			<div className="relative flex-1 flex max-sm:flex-col min-h-0 overflow-hidden">

@@ -5,14 +5,14 @@ import { api } from '@core/api/client'
  * The hubbies' scopes for this account (docs/spec-hubby.md § 4): what each asks for, what was
  * allowed. Loaded once, kept in sync between the app's windows (Settings is one on desktop).
  * Families: `app:` the platform's services, `hubby:` another hubby's features, `user:` the
- * account's own data.
+ * account's own data, `net:` an external host it calls from the devices.
  */
 
 export interface RequestedScope {
 	scope: string
 	/** the sentence the account is asked to allow */
 	label: string
-	family: 'app' | 'hubby' | 'user'
+	family: 'app' | 'hubby' | 'user' | 'net'
 	/** comes with the hubby (an official one's platform service): never asked, never revoked */
 	builtIn: boolean
 }
