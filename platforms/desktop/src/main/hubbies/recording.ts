@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { copyFileSync, existsSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { appendFile, rename, unlink } from 'node:fs/promises'
 import path from 'node:path'
+import { defragment } from './mp4'
 
 /**
  * Recording a hubby's web surface (server docs/plan-enregistrement.md): what its webview shows and
@@ -137,11 +138,23 @@ export function setupRecording(): void {
 		}
 		const target = /\.mp4$/i.test(chosen.filePath) ? chosen.filePath : `${chosen.filePath}.mp4`
 		recordings.delete(token as string)
-		try { await rename(r.file, target) }
+		// recorded in fragments (no duration, no index up front: many players won't seek): one index
+		// written up front, the samples copied as they are; the file as recorded when that fails
+		let file = r.file
+		try {
+			defragment(r.file, `${r.file}.mp4`)
+			await unlink(r.file).catch(() => {})
+			file = `${r.file}.mp4`
+		}
+		catch (err) {
+			console.warn('[recording] kept fragmented', err)
+			await unlink(`${r.file}.mp4`).catch(() => {})
+		}
+		try { await rename(file, target) }
 		catch {
 			// another disk: copied, then removed
-			copyFileSync(r.file, target)
-			await unlink(r.file).catch(() => {})
+			copyFileSync(file, target)
+			await unlink(file).catch(() => {})
 		}
 		return target
 	})
