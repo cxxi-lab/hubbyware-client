@@ -4,6 +4,7 @@ import { ensureIntegrationForUrl, isIntegrationKnownSync } from '@shared/web/int
 import { syncPlayerBlocklist } from '@shared/web/playerBlocklist'
 import type { HostMessage, SurfaceEvent, SurfaceState } from '@cxxi-lab/hubbyware-sdk/protocol'
 import { platform } from '@platform'
+import type { SurfaceRecorder } from './surfaceRecorder'
 
 /**
  * An isolated hubby's web surfaces (docs/plan-isolation.md D3): a webview can't live in its frame,
@@ -40,6 +41,8 @@ export function surfaceMethods(
 	call: ApiCall,
 	/** a picture of a surface (its webview's WebContents id), with its vector if asked: the host checks the scope */
 	snapshot?: (surfaceId: number, request: unknown) => Promise<unknown>,
+	/** its surfaces' recordings (desktop: capabilities.record) */
+	recorder?: SurfaceRecorder | null,
 ): Record<string, (...args: unknown[]) => unknown> {
 	const element = (id: unknown) => {
 		const el = typeof id === 'number' ? elements.get(id) : undefined
@@ -55,7 +58,10 @@ export function surfaceMethods(
 			return null
 		},
 		'surface.close': (id: unknown) => {
-			if (typeof id === 'number') update(id, null)
+			if (typeof id === 'number') {
+				recorder?.drop(id)
+				update(id, null)
+			}
 			return null
 		},
 		'surface.exec': (id: unknown, code: unknown) => element(id).executeJavaScript(String(code)),
@@ -65,6 +71,22 @@ export function surfaceMethods(
 			const el = element(id)
 			if (!snapshot || typeof el.getWebContentsId !== 'function') throw new Error('unavailable: a surface\'s picture is taken on a desktop only')
 			return snapshot(el.getWebContentsId(), request)
+		},
+		'surface.record.start': async (id: unknown, options: unknown) => {
+			const el = element(id)
+			if (!recorder) throw new Error('unavailable: a surface is recorded on a desktop only')
+			const followMedia = (options as { followMedia?: unknown } | null)?.followMedia === true
+			await recorder.start(id as number, el, { followMedia })
+			return null
+		},
+		'surface.record.stop': (id: unknown, options: unknown) => {
+			if (!recorder || typeof id !== 'number') throw new Error('This surface is not being recorded')
+			const name = (options as { name?: unknown } | null)?.name
+			return recorder.stop(id, typeof name === 'string' ? name.slice(0, 200) : '')
+		},
+		'surface.record.cancel': async (id: unknown) => {
+			if (recorder && typeof id === 'number') await recorder.cancel(id)
+			return null
 		},
 		'surface.forward': (id: unknown) => { const el = element(id); if (el.canGoForward()) el.goForward(); return null },
 		'surface.load': async (id: unknown, url: unknown) => {
@@ -160,10 +182,31 @@ function SurfaceView({ id, hubby, state, elements, call, send }: {
 			useragent={state.userAgent ?? undefined}
 			webpreferences={state.webPreferences ?? undefined}
 			style={rect
-				? { position: 'absolute', left: rect.x, top: rect.y, width: rect.width, height: rect.height, display: 'inline-flex', zIndex: state.covered ? 0 : 2 }
+				? { position: 'absolute', ...placed(rect, state.resolution ?? null), display: 'inline-flex', zIndex: state.covered ? 0 : 2 }
 				: { position: 'absolute', left: 0, top: 0, width: 0, height: 0, visibility: 'hidden' }}
 		/>
 	)
+}
+
+/**
+ * Where a webview goes in its place: at the place's size, or (a `resolution`) laid out at that many
+ * pixels and scaled down to fit the place, centred: the page draws at that size whatever the screen
+ * (server docs/plan-enregistrement.md D6).
+ */
+function placed(rect: { x: number, y: number, width: number, height: number }, resolution: { width: number, height: number } | null) {
+	if (!resolution || resolution.width < 16 || resolution.height < 16) return { left: rect.x, top: rect.y, width: rect.width, height: rect.height }
+	const dpr = window.devicePixelRatio || 1
+	const width = resolution.width / dpr
+	const height = resolution.height / dpr
+	const scale = Math.min(rect.width / width, rect.height / height)
+	return {
+		left: rect.x + (rect.width - width * scale) / 2,
+		top: rect.y + (rect.height - height * scale) / 2,
+		width,
+		height,
+		transform: `scale(${scale})`,
+		transformOrigin: '0 0'
+	}
 }
 
 /**

@@ -27,6 +27,7 @@ import { remoteDevices, remoteRun, thisDevice } from '@core/ai/remote'
 import type { AgentRunRequest } from '@platform'
 import type { AiChatRequest } from '@platform'
 import { backgroundSurfaceMethods } from './backgroundSurfaces'
+import { SurfaceRecorder } from './surfaceRecorder'
 import { HUBBY_MANIFESTS } from './registry'
 import { joinFrameChannel, postFrameChannel } from './frameChannel'
 
@@ -204,6 +205,11 @@ export function HubbyHost({ hubby, headless = false, background = false }: { hub
 			snapshot: takeSnapshot,
 			granted
 		}) : null
+		// its web surfaces' recordings (desktop), their state told to the frame as the surface's events
+		const recording = platform.recording
+		const recorder = recording && !headless ? new SurfaceRecorder(hubby, recording, surface => ({
+			changed: (state, elapsed) => send({ type: 'surface', surface, event: 'recording', detail: { state, elapsed: Math.round(elapsed) } })
+		})) : null
 		const streams = new Map<number, AbortController>()
 		// the collections whose changes it follows
 		const watching = new Map<string, () => void>()
@@ -315,7 +321,16 @@ export function HubbyHost({ hubby, headless = false, background = false }: { hub
 				if (next) copy[id] = next
 				else delete copy[id]
 				return copy
-			}), surfaceElements, (path, options) => caller.api(path, options), takeSnapshot),
+			}), surfaceElements, (path, options) => caller.api(path, options), takeSnapshot, recorder),
+			// where its recordings go by default (its settings page)
+			'recordings.folder': () => {
+				if (!recording) throw new Error('unavailable: recordings are made on a desktop only')
+				return recording.folder(hubby)
+			},
+			'recordings.chooseFolder': () => {
+				if (!recording) throw new Error('unavailable: recordings are made on a desktop only')
+				return recording.chooseFolder(hubby)
+			},
 			// its background web surfaces (its background frame only: scope app:background, a desktop)
 			...(bg?.methods ?? {}),
 			// the other hubbies' APIs (docs/plan-api-hubbies.md), within its scopes
@@ -597,6 +612,7 @@ export function HubbyHost({ hubby, headless = false, background = false }: { hub
 			watching.forEach(stop => stop())
 			watching.clear()
 			playerOffs.forEach(stop => stop())
+			recorder?.dropAll()
 			setSurfaceStates({})
 			bg?.dispose()
 		}

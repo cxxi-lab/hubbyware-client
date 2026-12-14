@@ -140,6 +140,17 @@ const api = {
 		mediaPath: (hubby: string, url: string) => ipcRenderer.invoke('net:media-path', hubby, url)
 	},
 
+	// a hubby's web surface recorded (main: hubbies/recording.ts)
+	recording: {
+		source: (hubby: string, surfaceId: number): Promise<string> => invoke('rec:source', hubby, surfaceId),
+		open: (hubby: string): Promise<string> => invoke('rec:open', hubby),
+		chunk: (token: string, data: ArrayBuffer): Promise<null> => invoke('rec:chunk', token, data),
+		finish: (token: string, name: string): Promise<string | null> => invoke('rec:finish', token, name),
+		discard: (token: string): Promise<null> => invoke('rec:discard', token),
+		folder: (hubby: string): Promise<string> => invoke('rec:folder', hubby),
+		chooseFolder: (hubby: string): Promise<string | null> => invoke('rec:choose-folder', hubby)
+	},
+
 	// ai.chat (main: ai/chat.ts): its answer streams as ai:chat:event
 	localAi: {
 		chat: (id: number, hubby: string, request: unknown) => ipcRenderer.invoke('ai:chat', id, hubby, request),

@@ -22,6 +22,12 @@ export interface WebSurfaceProps {
 	className?: string
 	style?: CSSProperties
 	covered?: boolean
+	/**
+	 * The page drawn at this size, in pixels (e.g. 1920×1080), whatever its place's: shown scaled
+	 * down to fit it (centred, the rest of the place left as the frame draws it). Its recordings
+	 * have this size, whatever the screen. Desktop; elsewhere, ignored.
+	 */
+	resolution?: { width: number, height: number }
 }
 
 export interface WebSurfaceElement {
@@ -43,6 +49,30 @@ export interface WebSurfaceElement {
 	 * by the device's GPU. `time`: the video's position, when a video was captured.
 	 */
 	snapshot(options?: SurfaceSnapshotOptions): Promise<SurfaceSnapshot>
+	/**
+	 * Records what it shows and plays, image and sound (desktop only: `platform.capabilities.record`;
+	 * server docs/plan-enregistrement.md), until `stopRecording`. `followMedia`: paused while its
+	 * page's media is paused, resumed when it plays. Its `recording` events tell the state.
+	 */
+	startRecording(options?: SurfaceRecordingOptions): Promise<void>
+	/**
+	 * Stops it and offers it to the user ("Save as" on the hubby's folder, `name` proposed): the
+	 * file name saved, null: not saved. The video never reaches the hubby.
+	 */
+	stopRecording(options?: { name?: string }): Promise<string | null>
+	/** Stops it, nothing saved. */
+	cancelRecording(): Promise<void>
+}
+
+export interface SurfaceRecordingOptions {
+	followMedia?: boolean
+}
+
+/** A `recording` event's fields. */
+export interface SurfaceRecordingEvent {
+	state: 'recording' | 'paused' | 'stopped'
+	/** ms recorded (pauses left out) */
+	elapsed: number
 }
 
 export interface SurfaceSnapshotOptions {
@@ -104,6 +134,9 @@ export const WebSurface = forwardRef<WebSurfaceElement, WebSurfaceProps>(functio
 			canGoBack: () => history.back,
 			canGoForward: () => history.forward,
 			snapshot: options => call<SurfaceSnapshot>('surface.snapshot', id, options ?? {}),
+			startRecording: options => call<void>('surface.record.start', id, options ?? {}),
+			stopRecording: options => call<string | null>('surface.record.stop', id, options ?? {}),
+			cancelRecording: () => call<void>('surface.record.cancel', id),
 			emit(event, detail) {
 				if ((event === 'did-navigate' || event === 'did-navigate-in-page') && typeof detail.url === 'string' && detail.isMainFrame !== false) url.current = detail.url
 				if (typeof detail.canGoBack === 'boolean') history.back = detail.canGoBack
@@ -126,7 +159,8 @@ export const WebSurface = forwardRef<WebSurfaceElement, WebSurfaceProps>(functio
 
 	// where it is, what it shows: told to the host as it changes (each frame: a modal animating,
 	// a page scrolling move it without resizing it)
-	const { src, httpreferrer, useragent, webpreferences, covered } = props
+	const { src, httpreferrer, useragent, webpreferences, covered, resolution } = props
+	const resolutionKey = resolution ? `${resolution.width}x${resolution.height}` : ''
 	useEffect(() => { url.current = src }, [src])
 	useEffect(() => {
 		let frame = 0
@@ -141,7 +175,8 @@ export const WebSurface = forwardRef<WebSurfaceElement, WebSurfaceProps>(functio
 				referrer: httpreferrer ?? null,
 				userAgent: useragent ?? null,
 				webPreferences: webpreferences ?? null,
-				covered: !!covered
+				covered: !!covered,
+				resolution: resolution ? { width: resolution.width, height: resolution.height } : null
 			}
 			const key = JSON.stringify(state)
 			if (key !== last) {
@@ -152,7 +187,7 @@ export const WebSurface = forwardRef<WebSurfaceElement, WebSurfaceProps>(functio
 		}
 		tick()
 		return () => cancelAnimationFrame(frame)
-	}, [id, src, httpreferrer, useragent, webpreferences, covered])
+	}, [id, src, httpreferrer, useragent, webpreferences, covered, resolutionKey])
 
 	return createElement('div', { ref: place, className: props.className, style: props.covered ? { ...props.style, background: 'transparent' } : props.style })
 })

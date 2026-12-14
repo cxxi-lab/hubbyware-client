@@ -50,6 +50,8 @@ export interface AppState {
 
 /** What a web surface tells its frame (the names of the webview's events it stands for). */
 export type SurfaceEvent = 'dom-ready' | 'did-navigate' | 'did-navigate-in-page' | 'page-favicon-updated' | 'console-message' | 'did-fail-load'
+	/** its recording changed: `state` recording | paused | stopped, `elapsed` (ms recorded, pauses left out) */
+	| 'recording'
 
 /**
  * A web surface as the frame asks for it (docs/plan-isolation.md D3): a webview the host shows over
@@ -63,6 +65,8 @@ export interface SurfaceState {
 	webPreferences: string | null
 	/** kept loaded but not shown (something of the frame is over it) */
 	covered: boolean
+	/** the page drawn at this size (pixels), shown scaled down to fit `rect`; null: at `rect`'s */
+	resolution?: { width: number, height: number } | null
 }
 
 /** A failed call, as the frame rebuilds it (an ApiError when it has a status). */

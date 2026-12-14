@@ -1,6 +1,7 @@
 import { app, session, shell, type Session, type WebContents } from 'electron'
 import { webSession, webviewPartition } from '../session/sessions'
 import { isBackgroundSurface } from '../hubbies/backgroundSurfaces'
+import { allowsCapture } from '../hubbies/recording'
 
 // Only what the app and the embedded players actually use. Everything else
 // (camera, microphone, geolocation, notifications, MIDI, USB/HID/serial,
@@ -13,7 +14,8 @@ function hardenSession(sess: Session): void {
 	if (hardenedSessions.has(sess)) return
 	hardenedSessions.add(sess)
 
-	sess.setPermissionRequestHandler((_contents, permission, callback) => callback(ALLOWED_PERMISSIONS.has(permission)))
+	// and a hubby's surface being recorded: its tab capture, armed by hubbies/recording.ts
+	sess.setPermissionRequestHandler((contents, permission, callback, details) => callback(ALLOWED_PERMISSIONS.has(permission) || allowsCapture(contents, permission, details as { mediaTypes?: string[] })))
 	sess.setPermissionCheckHandler((_contents, permission) => ALLOWED_PERMISSIONS.has(permission))
 	sess.setDevicePermissionHandler(() => false)
 }

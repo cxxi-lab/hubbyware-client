@@ -24,7 +24,8 @@ const capabilities: PlatformCapabilities = {
 	nativePlayer: false,
 	nativeWindows: true,
 	mute: true,
-	devMode: true
+	devMode: true,
+	record: true
 }
 
 // The player is an embedded <webview> on desktop (capabilities.nativePlayer is
@@ -52,6 +53,7 @@ export function createElectronPlatform(): Platform {
 		localModels: window.api.localModels,
 		localAi: window.api.localAi,
 		net: window.api.net,
+		recording: window.api.recording,
 		nativeSurfaces: null,
 		agentBridge: window.api.agentBridge,
 		// served by the main process (its hubby:// protocol)

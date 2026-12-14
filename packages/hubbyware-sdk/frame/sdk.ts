@@ -784,6 +784,17 @@ export const oauth = {
 	accessToken: (connection: string) => call<{ accessToken: string, expiresAt: number }>('oauth.accessToken', connection),
 }
 
+/**
+ * Where its web surfaces' recordings go by default (desktop: `platform.capabilities.record`;
+ * server docs/plan-enregistrement.md): the folder "Save as" opens on, for its settings page.
+ */
+export const recordings = {
+	/** the default folder (the user's Videos folder until one is chosen) */
+	folder: () => call<string>('recordings.folder'),
+	/** the user picks the default folder: the one chosen, null: cancelled */
+	chooseFolder: () => call<string | null>('recordings.chooseFolder'),
+}
+
 export type { TaskState }
 
 const finished = (state: TaskState) => state.status === 'succeeded' || state.status === 'failed' || state.status === 'cancelled'

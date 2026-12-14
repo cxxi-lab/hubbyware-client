@@ -6,7 +6,7 @@
 import { createElement, useEffect, useState, type ReactNode } from 'react'
 import { call, currentInit, useAppState, watchCollection } from './sdk'
 
-export { ai, api, apiStream, ApiError, errorMessage, hubbies, hubbyChannel, nav, net, NetError, notifications, oauth, settings, tasks, useAppState, useInit, useMediaUrl, useNavReselect, usePath, type NetFetchInit, type NetResponse, type AgentCallResult, type AgentDevice, type AiEmbedImagesRequest, type AiEmbedImagesResult, type AiEmbedVideoRequest, type AiEmbedVideoResult, type AiImageRequest, type AiImageResult, type AiImportedFile, type AiImportKind, type AiSpeechRequest, type AiSpeechResult, type AgentEngine, type AgentRunOptions, type AgentRunRequest, type AgentRunResult, type AgentTool, type AiChatOptions, type AiChatRequest, type AiChatResult, type AiMessage, type AiRepoModel, type AiTool, type AiToolCall, type AiUserModel, type ApiHandler, type NavEntry, type HubbyAnswer, type TimelineEntry, type OAuthConnection, type Task, type TaskState } from './sdk'
+export { ai, api, apiStream, ApiError, errorMessage, hubbies, hubbyChannel, nav, net, NetError, notifications, oauth, recordings, settings, tasks, useAppState, useInit, useMediaUrl, useNavReselect, usePath, type NetFetchInit, type NetResponse, type AgentCallResult, type AgentDevice, type AiEmbedImagesRequest, type AiEmbedImagesResult, type AiEmbedVideoRequest, type AiEmbedVideoResult, type AiImageRequest, type AiImageResult, type AiImportedFile, type AiImportKind, type AiSpeechRequest, type AiSpeechResult, type AgentEngine, type AgentRunOptions, type AgentRunRequest, type AgentRunResult, type AgentTool, type AiChatOptions, type AiChatRequest, type AiChatResult, type AiMessage, type AiRepoModel, type AiTool, type AiToolCall, type AiUserModel, type ApiHandler, type NavEntry, type HubbyAnswer, type TimelineEntry, type OAuthConnection, type Task, type TaskState } from './sdk'
 export { defineHubby, start, type BackgroundWork, type HubbyDefinition, type HubbyPageDefinition } from './hubby'
 export { BottomBar, type BottomBarEntry, type BottomBarTab } from './BottomBar'
 export { platform, storage, type Capabilities, type FramePlatform } from './platform'
@@ -14,7 +14,7 @@ export type {
 	HubbyManifest, HubbyNavItem, HubbyRoute, ListResponse, NativeIcon, NativePlayerAction, NativePlayerApi, NativePlayerOptions,
 	NativePlayerPanel, PaginatedResponse, SingleResponse, TimelineItem, Unsubscribe
 } from './types'
-export { WebSurface, type SurfaceSnapshot, type SurfaceSnapshotOptions, type WebSurfaceElement, type WebSurfaceProps } from './WebSurface'
+export { WebSurface, type SurfaceRecordingEvent, type SurfaceRecordingOptions, type SurfaceSnapshot, type SurfaceSnapshotOptions, type WebSurfaceElement, type WebSurfaceProps } from './WebSurface'
 export { backgroundSurface, type BackgroundSurface, type BackgroundSurfaceOptions } from './backgroundSurface'
 export { useBackHandler, useMediaQuery } from '@cxxi-lab/hubbyware-ui'
 // the design system's components, as the app's SDK hands them too

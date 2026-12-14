@@ -28,6 +28,7 @@ import './windows/settings'
 import './windows/about'
 import { installWebviewHandlers } from './windows/webview'
 import { setupBackgroundSurfaces } from './hubbies/backgroundSurfaces'
+import { setupRecording } from './hubbies/recording'
 
 // its windows titled Hubbyware (dev) in development
 if (!app.isPackaged) {
@@ -94,6 +95,7 @@ app.whenReady().then(async () => {
 	// the hubby versions of this session; newer ones download in the background for the next start
 	setupHubbies()
 	setupBackgroundSurfaces()
+	setupRecording()
 	createWindow()
 
 	app.on('activate', () => showMainWindow())

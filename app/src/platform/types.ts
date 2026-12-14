@@ -270,6 +270,27 @@ export interface LocalAiApi {
 	forgetFile(sha256: string): Promise<void>
 }
 
+/**
+ * A hubby's web surface recorded (server docs/plan-enregistrement.md, desktop): the app's window
+ * captures the webview (its media source, from the main process) and sends what it records; the
+ * main process keeps the file and saves it where the user says.
+ */
+export interface RecordingApi {
+	/** the webview's media source (`surfaceId`: its WebContents id), its capture allowed for a moment */
+	source(hubby: string, surfaceId: number): Promise<string>
+	/** a recording's file, empty: its token */
+	open(hubby: string): Promise<string>
+	/** its next piece */
+	chunk(token: string, data: ArrayBuffer): Promise<null>
+	/** "Save as" on the hubby's folder with `name` proposed: the path saved, null: cancelled (the file removed) */
+	finish(token: string, name: string): Promise<string | null>
+	discard(token: string): Promise<null>
+	/** the hubby's default folder */
+	folder(hubby: string): Promise<string>
+	/** the user picks the hubby's default folder (null: cancelled) */
+	chooseFolder(hubby: string): Promise<string | null>
+}
+
 /** A web surface's picture (SDK WebSurfaceElement.snapshot, docs/plan-discover-scan.md). */
 export interface SurfaceSnapshot {
 	/** data:image/jpeg URL */
@@ -531,6 +552,8 @@ export interface PlatformCapabilities {
 	localAi: boolean
 	/** a hubby's frame kept running unseen while the app runs (hubby.json `background`: docs/plan-auto-desktop.md D1) */
 	background?: boolean
+	/** a web surface recorded to a video file, image and sound (`platform.recording`: server docs/plan-enregistrement.md) */
+	record?: boolean
 }
 
 /**
@@ -658,6 +681,8 @@ export interface Platform {
 	readonly localAi: LocalAiApi | null
 	/** null: no external API calls from this device (development in a browser) */
 	readonly net: NetHostApi | null
+	/** null: a web surface isn't recorded here (desktop only) */
+	readonly recording: RecordingApi | null
 	/**
 	 * A hubby's web surfaces as native views (Android: a WebView over the app's at the frame's place);
 	 * null: the shell shows them as <webview> elements (desktop) or not at all.
