@@ -3,7 +3,8 @@ import type { WebviewElement } from './HubbySurfaces'
 
 /**
  * A hubby's web surface recorded (server docs/plan-enregistrement.md, desktop): its webview
- * captured as a tab (image and sound: the sound still heard meanwhile, even with the app muted),
+ * captured as a tab (image and sound; the capture takes the page's sound away from the speakers,
+ * so it is played back here meanwhile: the app's mute applies to it too, the window being muted),
  * recorded as MP4 (H.264 + Opus: Chromium has no AAC on Linux) at the size the webview draws (its
  * `resolution`, else its place's, in pixels). Paused while its media is, with `followMedia`. The
  * pieces go to the main process as they come; stopped, the main process offers to save the file.
@@ -19,6 +20,8 @@ export interface RecorderEvents {
 interface Running {
 	recorder: MediaRecorder
 	stream: MediaStream
+	/** the captured sound played back (the capture silences the page) */
+	monitor: AudioContext
 	token: string
 	writing: Promise<unknown>
 	failed: Error | null
@@ -75,9 +78,11 @@ export class SurfaceRecorder {
 		let token: string
 		try { token = await this.api.open(this.hubby) }
 		catch (err) { stream.getTracks().forEach(t => t.stop()); throw err }
+		const monitor = new AudioContext()
+		monitor.createMediaStreamSource(stream).connect(monitor.destination)
 		// about 0.13 bit a pixel at 30 images a second: 8 Mbit/s in 1080p
 		const recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: Math.round(width * height * 30 * 0.13), audioBitsPerSecond: 192_000 })
-		const r: Running = { recorder, stream, token, writing: Promise.resolve(), failed: null, before: 0, since: performance.now(), offs: [] }
+		const r: Running = { recorder, stream, monitor, token, writing: Promise.resolve(), failed: null, before: 0, since: performance.now(), offs: [] }
 		recorder.ondataavailable = e => {
 			if (!e.data.size) return
 			r.writing = r.writing.then(async () => this.api.chunk(token, await e.data.arrayBuffer())).catch(err => { r.failed ??= err instanceof Error ? err : new Error(String(err)) })
@@ -110,6 +115,7 @@ export class SurfaceRecorder {
 			await stopped
 		}
 		r.stream.getTracks().forEach(t => t.stop())
+		void r.monitor.close().catch(() => {})
 		await r.writing
 		this.events(id).changed('stopped', elapsed)
 		return r
