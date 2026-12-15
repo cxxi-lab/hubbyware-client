@@ -331,6 +331,18 @@ export function HubbyHost({ hubby, headless = false, background = false }: { hub
 				if (!recording) throw new Error('unavailable: recordings are made on a desktop only')
 				return recording.chooseFolder(hubby)
 			},
+			// its files on this device (desktop: capabilities.localFiles), in its own folder
+			...(platform.localFiles ? (files => ({
+				'localFiles.write': (path: unknown, data: unknown) => {
+					const bytes = data instanceof Uint8Array ? data : data instanceof ArrayBuffer ? new Uint8Array(data) : null
+					if (typeof path !== 'string' || !bytes) throw new Error('localFiles.write(path, bytes)')
+					return files.write(hubby, path, bytes)
+				},
+				'localFiles.read': (path: unknown) => files.read(hubby, String(path)),
+				'localFiles.remove': (path: unknown) => files.remove(hubby, String(path)),
+				'localFiles.list': (folder: unknown) => files.list(hubby, typeof folder === 'string' ? folder : undefined),
+				'localFiles.usage': () => files.usage(hubby)
+			}))(platform.localFiles) : {}),
 			// its background web surfaces (its background frame only: scope app:background, a desktop)
 			...(bg?.methods ?? {}),
 			// the other hubbies' APIs (docs/plan-api-hubbies.md), within its scopes

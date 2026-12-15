@@ -59,6 +59,8 @@ export interface Capabilities {
 	vpnPerWebview?: boolean
 	/** AI models run on this device (`ai.chat`) */
 	localAi?: boolean
+	/** the hubby's files kept on this device (`localFiles`: a desktop) */
+	localFiles?: boolean
 	[name: string]: boolean | undefined
 }
 

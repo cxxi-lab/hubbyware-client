@@ -225,6 +225,7 @@ export function createCapacitorPlatform(): Platform {
 		localAi: import.meta.env.DEV ? null : createLocalAi(),
 		net: import.meta.env.DEV ? null : createNet(),
 		recording: null,
+		localFiles: null,
 		nativeSurfaces: import.meta.env.DEV ? null : createNativeSurfaces(),
 		agentBridge: null,
 		// served by the WebView (HubbyStore intercepts these hosts)

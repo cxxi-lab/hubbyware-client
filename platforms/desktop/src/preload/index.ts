@@ -151,6 +151,15 @@ const api = {
 		chooseFolder: (hubby: string): Promise<string | null> => invoke('rec:choose-folder', hubby)
 	},
 
+	// a hubby's files on this device (main: hubbies/localFiles.ts)
+	localFiles: {
+		write: (hubby: string, path: string, data: Uint8Array): Promise<null> => invoke('lf:write', hubby, path, data),
+		read: (hubby: string, path: string): Promise<Uint8Array | null> => invoke('lf:read', hubby, path),
+		remove: (hubby: string, path: string): Promise<null> => invoke('lf:remove', hubby, path),
+		list: (hubby: string, folder?: string): Promise<Array<{ path: string, size: number, modifiedAt: number }>> => invoke('lf:list', hubby, folder),
+		usage: (hubby: string): Promise<{ used: number, quota: number }> => invoke('lf:usage', hubby)
+	},
+
 	// ai.chat (main: ai/chat.ts): its answer streams as ai:chat:event
 	localAi: {
 		chat: (id: number, hubby: string, request: unknown) => ipcRenderer.invoke('ai:chat', id, hubby, request),

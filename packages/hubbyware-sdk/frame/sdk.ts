@@ -795,6 +795,35 @@ export const recordings = {
 	chooseFolder: () => call<string | null>('recordings.chooseFolder'),
 }
 
+/** A file of the hubby's own on this device (`localFiles.list`). */
+export interface LocalFile {
+	/** relative to the hubby's folder: `scans/abc.bin` */
+	path: string
+	size: number
+	/** ms since the epoch */
+	modifiedAt: number
+}
+
+/**
+ * The hubby's files on this device (desktop: `platform.capabilities.localFiles`; server
+ * docs/plan-tagger-collection.md § 4.5): a folder of its own in the app's data, never synced, no
+ * other hubby reaching it; 4 GB at most, 256 MB a file. Paths are relative, made of plain names
+ * (letters, digits, `.`, `_`, `-`) joined by `/`. What it keeps there is lost with the device: keep
+ * there only what can be made again (a cache, computed data).
+ */
+export const localFiles = {
+	/** writes a file (its folders made): all of it or nothing (a crash never leaves half of it) */
+	write: (path: string, data: Uint8Array | ArrayBuffer) => call<null>('localFiles.write', path, data).then(() => undefined),
+	/** a file's bytes; null: no such file */
+	read: (path: string) => call<Uint8Array | null>('localFiles.read', path),
+	/** a file, or a folder and all it holds (nothing there: nothing done) */
+	remove: (path: string) => call<null>('localFiles.remove', path).then(() => undefined),
+	/** the files under a folder (all of them: none given), by path */
+	list: (folder?: string) => call<LocalFile[]>('localFiles.list', folder),
+	/** the bytes used and the quota */
+	usage: () => call<{ used: number, quota: number }>('localFiles.usage'),
+}
+
 export type { TaskState }
 
 const finished = (state: TaskState) => state.status === 'succeeded' || state.status === 'failed' || state.status === 'cancelled'

@@ -588,6 +588,36 @@ export declare const recordings: {
 	/** the user picks the default folder: the one chosen, null: cancelled */
 	chooseFolder: () => Promise<string | null>;
 };
+/** A file of the hubby's own on this device (`localFiles.list`). */
+export interface LocalFile {
+	/** relative to the hubby's folder: `scans/abc.bin` */
+	path: string;
+	size: number;
+	/** ms since the epoch */
+	modifiedAt: number;
+}
+/**
+ * The hubby's files on this device (desktop: `platform.capabilities.localFiles`; server
+ * docs/plan-tagger-collection.md § 4.5): a folder of its own in the app's data, never synced, no
+ * other hubby reaching it; 4 GB at most, 256 MB a file. Paths are relative, made of plain names
+ * (letters, digits, `.`, `_`, `-`) joined by `/`. What it keeps there is lost with the device: keep
+ * there only what can be made again (a cache, computed data).
+ */
+export declare const localFiles: {
+	/** writes a file (its folders made): all of it or nothing (a crash never leaves half of it) */
+	write: (path: string, data: Uint8Array | ArrayBuffer) => Promise<undefined>;
+	/** a file's bytes; null: no such file */
+	read: (path: string) => Promise<Uint8Array<ArrayBufferLike> | null>;
+	/** a file, or a folder and all it holds (nothing there: nothing done) */
+	remove: (path: string) => Promise<undefined>;
+	/** the files under a folder (all of them: none given), by path */
+	list: (folder?: string) => Promise<LocalFile[]>;
+	/** the bytes used and the quota */
+	usage: () => Promise<{
+		used: number;
+		quota: number;
+	}>;
+};
 /** A task of the hubby, through its host: followed by a hook or a stream, then its result. */
 export interface Task {
 	readonly id: string;
@@ -872,6 +902,8 @@ export interface Capabilities {
 	vpnPerWebview?: boolean;
 	/** AI models run on this device (`ai.chat`) */
 	localAi?: boolean;
+	/** the hubby's files kept on this device (`localFiles`: a desktop) */
+	localFiles?: boolean;
 	[name: string]: boolean | undefined;
 }
 export interface FramePlatform {

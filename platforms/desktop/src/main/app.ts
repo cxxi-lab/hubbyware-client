@@ -29,6 +29,7 @@ import './windows/about'
 import { installWebviewHandlers } from './windows/webview'
 import { setupBackgroundSurfaces } from './hubbies/backgroundSurfaces'
 import { setupRecording } from './hubbies/recording'
+import { setupLocalFiles } from './hubbies/localFiles'
 
 // its windows titled Hubbyware (dev) in development
 if (!app.isPackaged) {
@@ -96,6 +97,7 @@ app.whenReady().then(async () => {
 	setupHubbies()
 	setupBackgroundSurfaces()
 	setupRecording()
+	setupLocalFiles()
 	createWindow()
 
 	app.on('activate', () => showMainWindow())

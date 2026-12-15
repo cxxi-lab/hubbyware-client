@@ -275,6 +275,18 @@ export interface LocalAiApi {
  * captures the webview (its media source, from the main process) and sends what it records; the
  * main process keeps the file and saves it where the user says.
  */
+/** A hubby's files on this device (`platform.localFiles`: desktop, main hubbies/localFiles.ts). */
+export interface LocalFilesApi {
+	write(hubby: string, path: string, data: Uint8Array): Promise<null>
+	/** null: no such file */
+	read(hubby: string, path: string): Promise<Uint8Array | null>
+	/** a file, or a folder and all it holds */
+	remove(hubby: string, path: string): Promise<null>
+	/** the files under `folder` (all: none given), their paths relative to the hubby's folder */
+	list(hubby: string, folder?: string): Promise<Array<{ path: string, size: number, modifiedAt: number }>>
+	usage(hubby: string): Promise<{ used: number, quota: number }>
+}
+
 export interface RecordingApi {
 	/** the webview's media source (`surfaceId`: its WebContents id), its capture allowed for a moment */
 	source(hubby: string, surfaceId: number): Promise<string>
@@ -554,6 +566,8 @@ export interface PlatformCapabilities {
 	background?: boolean
 	/** a web surface recorded to a video file, image and sound (`platform.recording`: server docs/plan-enregistrement.md) */
 	record?: boolean
+	/** a hubby's files kept on this device (`platform.localFiles`: server docs/plan-tagger-collection.md § 4.5) */
+	localFiles?: boolean
 }
 
 /**
@@ -683,6 +697,8 @@ export interface Platform {
 	readonly net: NetHostApi | null
 	/** null: a web surface isn't recorded here (desktop only) */
 	readonly recording: RecordingApi | null
+	/** null: no local files here */
+	readonly localFiles: LocalFilesApi | null
 	/**
 	 * A hubby's web surfaces as native views (Android: a WebView over the app's at the frame's place);
 	 * null: the shell shows them as <webview> elements (desktop) or not at all.
