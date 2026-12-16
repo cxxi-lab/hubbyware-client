@@ -9,8 +9,10 @@ import { styles } from './UserMenu.variants'
 
 /**
  * The bell (top right) and its menu: the notifications of the hubbies shown, newest first, then the
- * app's own (a hubby's update ready…). A click opens where one leads (an app's one: its action), its
- * cross dismisses it. A hubby's dot in the top bar opens it on that hubby's notifications.
+ * app's own (a hubby's update ready…). A click opens where one leads (an app's one: its action) and
+ * clears it, as a phone's do (a state, a mailbox's unread count…, stays: it goes once read); its cross
+ * dismisses it. The last one gone, the menu closes. A hubby's dot in the top bar opens it on that
+ * hubby's notifications.
  */
 export function NotificationsMenu() {
 	const navigate = useNavigate()
@@ -26,6 +28,13 @@ export function NotificationsMenu() {
 	const locals = useLocalNotifications().filter(n => byId.has(n.hubby))
 	const count = shown.length + locals.length
 
+	// the last one gone (clicked, dismissed, cleared elsewhere): the menu closes, rather than open empty
+	const before = useRef(count)
+	useEffect(() => {
+		if (before.current > 0 && count === 0) setOpen(false)
+		before.current = count
+	}, [count])
+
 	// opened from a hubby's dot: on its first notification
 	useEffect(() => {
 		if (!opening) return
@@ -39,6 +48,8 @@ export function NotificationsMenu() {
 
 	const go = (n: AppNotification) => {
 		setOpen(false)
+		// an event is done with once opened; a state stays until it changes
+		if (n.key === null) void dismissNotification(n.id)
 		if (n.link) navigate(n.link)
 	}
 
@@ -95,7 +106,7 @@ export function NotificationsMenu() {
 								</li>
 							)
 						})}
-						{locals.map(n => <LocalItem key={n.key} n={n} label={byId.get(n.hubby)?.label ?? n.hubby} icon={byId.get(n.hubby)?.icon} onRun={() => { setOpen(false); n.action() }} />)}
+						{locals.map(n => <LocalItem key={n.key} n={n} label={byId.get(n.hubby)?.label ?? n.hubby} icon={byId.get(n.hubby)?.icon} onRun={() => { setOpen(false); setLocalNotification(n.key, null); n.action() }} />)}
 					</ul>
 				)}
 			</div>
