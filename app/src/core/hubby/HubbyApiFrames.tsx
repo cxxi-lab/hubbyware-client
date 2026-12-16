@@ -3,7 +3,7 @@ import { platform } from '@platform'
 import { useHubbies } from '@core/contexts/HubbiesContext'
 import { hasScope, useHubbyScopes } from '@core/hubbies/scopes'
 import { headlessFrames, setBackgroundHubbies } from './apis'
-import { isInstalled } from './registry'
+import { HUBBY_VERSIONS, isInstalled, useRegistry } from './registry'
 import { HubbyHost } from './HubbyHost'
 
 /**
@@ -19,5 +19,9 @@ export function HubbyApiFrames() {
 	const key = working.join(',')
 	useEffect(() => { setBackgroundHubbies(key ? key.split(',') : []) }, [key])
 	const ids = useSyncExternalStore(headlessFrames.subscribe, headlessFrames.current)
-	return <>{ids.map(id => <HubbyHost key={id} hubby={id} headless background={headlessFrames.isBackground(id)} />)}</>
+	// a hubby's new version switched to (updates.ts): its unseen frame started again on it, its
+	// address being the same from one version to the next (else the former code would go on running
+	// in the background until the app restarts)
+	useRegistry()
+	return <>{ids.map(id => <HubbyHost key={`${id}@${HUBBY_VERSIONS[id] ?? ''}`} hubby={id} headless background={headlessFrames.isBackground(id)} />)}</>
 }

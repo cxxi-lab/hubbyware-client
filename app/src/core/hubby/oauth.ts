@@ -69,8 +69,8 @@ function explained(err: unknown): unknown {
 
 export function createOAuth(call: ApiCall, hubby: string): OAuthApi {
 	const tokens = new Map<string, OAuthAccessToken>()
-	/** its own providers' connection, by provider (null: none) */
-	const owned = new Map<string, string | null>()
+	/** its own providers' connection, by provider (only one found: none is looked up again) */
+	const owned = new Map<string, string>()
 	// a connection removed (Settings › Connections): its tokens dropped here at once
 	window.addEventListener(CONNECTIONS_CHANGED, () => { tokens.clear(); owned.clear() })
 
@@ -127,12 +127,14 @@ export function createOAuth(call: ApiCall, hubby: string): OAuthApi {
 
 		async ownToken(provider) {
 			let id = owned.get(provider)
-			if (id === undefined) {
+			if (!id) {
+				// looked up each time while there is none: one made elsewhere (another device, Settings,
+				// an attempt given up here and finished on the provider's page) is seen at the next call
 				const all = await call<{ data: OAuthConnection[] }>('/api/cap/oauth/connections').then(r => r.data)
-				id = all.find(c => c.provider === provider && c.ready)?.id ?? null
+				id = all.find(c => c.provider === provider && c.ready)?.id
+				if (!id) return null
 				owned.set(provider, id)
 			}
-			if (id === null) return null
 			try {
 				const token = await this.accessToken(id)
 				return token.own ? token.accessToken : null
