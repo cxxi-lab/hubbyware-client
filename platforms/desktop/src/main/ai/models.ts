@@ -25,7 +25,16 @@ import { parseDevices, pickDevice } from './engine'
 export type Family = 'text' | 'image' | 'voice' | 'embed'
 export interface ModelFile { path: string, sha256: string, size: number }
 export interface ModelVariant { repo: string, revision: string, files: ModelFile[], requires?: { vram?: number, ram?: number } }
-export interface ModelDeclaration { family: Family, description?: string, variants: ModelVariant[] }
+/**
+ * An image model's pixels (family embed): CLIP's by default (224, the middle square, RGB channel
+ * first, in [-1, 1]); a tagger's otherwise (WD: 448, padded white, BGR, channel last, 0-255).
+ */
+export interface EmbedInput { size: number, fit: 'crop' | 'pad', channels: 'rgb' | 'bgr', layout: 'nchw' | 'nhwc', range: 'signed' | 'unit' | 'byte' }
+/** unit: the vector made unit length (CLIP); raw: as the model gives it (a tagger's probabilities) */
+export type EmbedOutput = 'unit' | 'raw'
+export interface EmbedSpec { input: EmbedInput, output: EmbedOutput }
+export const DEFAULT_EMBED: EmbedSpec = { input: { size: 224, fit: 'crop', channels: 'rgb', layout: 'nchw', range: 'signed' }, output: 'unit' }
+export interface ModelDeclaration { family: Family, description?: string, variants: ModelVariant[], input?: Partial<EmbedInput>, output?: EmbedOutput }
 
 /** runs: as it should (on the GPU when it asks one); slow: only on the CPU; cannot: too big here */
 export type Fit = 'runs' | 'slow' | 'cannot'
@@ -112,6 +121,19 @@ export function validDeclaration(model: unknown): { model: ModelDeclaration } | 
 	const m = model as Partial<ModelDeclaration> | null
 	if (!m || typeof m !== 'object' || !['text', 'image', 'voice', 'embed'].includes(m.family as string)) return { error: 'no family' }
 	if (!Array.isArray(m.variants) || m.variants.length === 0) return { error: 'no variant' }
+	if (m.output !== undefined && !['unit', 'raw'].includes(m.output)) return { error: 'output is unit or raw' }
+	if (m.input !== undefined) {
+		const i = m.input as Record<string, unknown> | null
+		if (!i || typeof i !== 'object') return { error: 'input is an object' }
+		const rules: Record<string, (v: unknown) => boolean> = {
+			size: v => Number.isInteger(v) && (v as number) >= 32 && (v as number) <= 1024,
+			fit: v => v === 'crop' || v === 'pad',
+			channels: v => v === 'rgb' || v === 'bgr',
+			layout: v => v === 'nchw' || v === 'nhwc',
+			range: v => v === 'signed' || v === 'unit' || v === 'byte'
+		}
+		for (const [k, v] of Object.entries(i)) if (!rules[k]?.(v)) return { error: `input.${k} is not one the device knows` }
+	}
 	for (const v of m.variants) {
 		if (!v || !REPO.test(v.repo ?? '') || !COMMIT.test(v.revision ?? '')) return { error: 'a variant is not pinned to a commit' }
 		if (!Array.isArray(v.files) || v.files.length === 0) return { error: 'a variant has no file' }
@@ -219,6 +241,12 @@ export async function modelPlans(): Promise<ModelPlan[]> {
 		}
 	}
 	return plans
+}
+
+/** How a hubby's image model wants its pixels, and what it gives (its declaration over the defaults). */
+export function embedSpecOf(hubby: string, name: string): EmbedSpec {
+	const m = declaration(hubby, name)
+	return { input: { ...DEFAULT_EMBED.input, ...m.input }, output: m.output ?? DEFAULT_EMBED.output }
 }
 
 function declaration(hubby: string, name: string): ModelDeclaration {

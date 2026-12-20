@@ -152,8 +152,9 @@ export function HubbyHost({ hubby, headless = false, background = false }: { hub
 			if (!granted('app:ai')) throw new Error('scope_denied: app:ai')
 			const run = platform.localAi?.[kind]
 			if (!run) throw new Error('unavailable: image vectors are made on a desktop only')
-			const r = (request ?? {}) as { model?: unknown, url?: unknown, urls?: unknown }
-			// only the Hubbyware server's files (a hubby can't have the app fetch elsewhere)
+			const r = (request ?? {}) as { model?: unknown, url?: unknown, urls?: unknown, images?: unknown }
+			// only the Hubbyware server's files (a hubby can't have the app fetch elsewhere); pictures
+			// it gives itself (`images`) are its own
 			const server = new URL(getApiBaseUrl()).origin
 			const urls = kind === 'embedImages' ? (Array.isArray(r.urls) ? r.urls : []) : [r.url]
 			for (const u of urls) {

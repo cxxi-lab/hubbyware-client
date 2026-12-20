@@ -1,7 +1,7 @@
 import { net } from 'electron'
 
 import { embedMedia } from './embed'
-import { modelFiles, modelPlans } from './models'
+import { embedSpecOf, modelFiles, modelPlans, type EmbedSpec } from './models'
 
 /**
  * Image vectors of pictures and clips a hubby names (docs/plan-auto-desktop.md phase 1): Discover
@@ -20,7 +20,7 @@ const FETCH_TIMEOUT_MS = 60_000
 const invalid = (message: string): Failure => ({ ok: false, code: 'invalid', message })
 
 /** The ONNX file of a hubby's image model (family embed) it may use here, else why not. */
-export async function embedModelFile(hubby: string, model: string): Promise<{ ok: true, file: string } | Failure> {
+export async function embedModelFile(hubby: string, model: string): Promise<{ ok: true, file: string, spec: EmbedSpec } | Failure> {
 	if (!NAME.test(model)) return invalid('model: one of its models, by name')
 	const plan = (await modelPlans()).find(p => p.hubby === hubby && p.name === model)
 	if (!plan || plan.invalid) return invalid(`${hubby} declares no model ${model} this device accepts`)
@@ -30,7 +30,7 @@ export async function embedModelFile(hubby: string, model: string): Promise<{ ok
 	const files = modelFiles(hubby, model)
 	if (!files) return { ok: false, code: 'missing', message: `${model} is not downloaded yet` }
 	const file = files.find(f => f.endsWith('.onnx'))
-	return file ? { ok: true, file } : invalid(`${model}: an image vector model is an ONNX file`)
+	return file ? { ok: true, file, spec: embedSpecOf(hubby, model) } : invalid(`${model}: an image vector model is an ONNX file`)
 }
 
 async function download(url: string, max: number): Promise<Uint8Array> {
@@ -42,21 +42,31 @@ async function download(url: string, max: number): Promise<Uint8Array> {
 	return bytes
 }
 
-/** Each image's vector (L2-normalised), null where it could not be fetched or decoded. */
+/**
+ * Each image's vector (L2-normalised, or the model's output as it is when it declares it raw), null
+ * where it could not be fetched or decoded: images on the Hubbyware server (`urls`, the app checks
+ * them), or pictures the hubby has (`images`: JPEG, PNG or WebP bytes, its own files' for instance).
+ */
 export async function embedImages(hubby: string, request: unknown): Promise<MediaOutcome<{ vectors: Array<number[] | null>, errors: Array<string | null> }>> {
-	const r = request as { model?: unknown, urls?: unknown } | null
-	if (!r || typeof r.model !== 'string' || !Array.isArray(r.urls) || r.urls.some(u => typeof u !== 'string')) return invalid('embedImages({ model, urls })')
-	if (r.urls.length === 0 || r.urls.length > MAX_IMAGES) return invalid(`urls: 1 to ${MAX_IMAGES}`)
+	const r = request as { model?: unknown, urls?: unknown, images?: unknown } | null
+	const urls = Array.isArray(r?.urls) && r.urls.every(u => typeof u === 'string') ? r.urls as string[] : null
+	const images = Array.isArray(r?.images) && r.images.every(i => i instanceof Uint8Array) ? r.images as Uint8Array[] : null
+	if (!r || typeof r.model !== 'string' || (!urls === !images)) return invalid('embedImages({ model, urls } | { model, images })')
+	const count = (urls ?? images)!.length
+	if (count === 0 || count > MAX_IMAGES) return invalid(`${urls ? 'urls' : 'images'}: 1 to ${MAX_IMAGES}`)
+	if (images?.some(i => i.length > IMAGE_BYTES)) return invalid(`images: ${IMAGE_BYTES / 2 ** 20} MB each at most`)
 	const model = await embedModelFile(hubby, r.model)
 	if (!model.ok) return model
 	const vectors: Array<number[] | null> = []
 	const errors: Array<string | null> = []
 	// fetched together, embedded one by one (the GPU takes one at a time)
-	const fetched = await Promise.allSettled((r.urls as string[]).map(u => download(u, IMAGE_BYTES)))
+	const fetched: Array<PromiseSettledResult<Uint8Array>> = urls
+		? await Promise.allSettled(urls.map(u => download(u, IMAGE_BYTES)))
+		: images!.map(value => ({ status: 'fulfilled', value }))
 	for (const f of fetched) {
 		if (f.status === 'rejected') { vectors.push(null); errors.push(String(f.reason?.message ?? f.reason)); continue }
 		try {
-			const out = await embedMedia(model.file, 'image', f.value)
+			const out = await embedMedia(model.file, model.spec, 'image', f.value)
 			vectors.push(Array.from(out.vectors[0]))
 			errors.push(null)
 		}
@@ -74,7 +84,7 @@ export async function embedVideo(hubby: string, request: unknown): Promise<Media
 	const model = await embedModelFile(hubby, r.model)
 	if (!model.ok) return model
 	try {
-		const out = await embedMedia(model.file, 'video', await download(r.url, VIDEO_BYTES), frames)
+		const out = await embedMedia(model.file, model.spec, 'video', await download(r.url, VIDEO_BYTES), frames)
 		return { ok: true, result: { vectors: out.vectors.map(v => Array.from(v)), duration: out.duration } }
 	}
 	catch (err) {

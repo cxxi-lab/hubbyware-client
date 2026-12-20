@@ -4,6 +4,8 @@ import path from 'node:path'
 
 import { embedPixels } from './embed'
 import { embedModelFile } from './media'
+import type { EmbedInput, EmbedSpec } from './models'
+import { padResize, tensorOf } from './pixels'
 import { backgroundSurfaceContents } from '../hubbies/backgroundSurfaces'
 
 /**
@@ -26,7 +28,7 @@ export interface SnapshotResult {
 	image: string
 	/** the video's position (s), when the element is a video */
 	time: number | null
-	/** L2-normalised, when a model was asked */
+	/** when a model was asked: L2-normalised (or as the model gives it: its output raw) */
 	vector: number[] | null
 }
 
@@ -35,7 +37,6 @@ export type SnapshotOutcome =
 	| { ok: false, code: 'consent' | 'missing' | 'unavailable' | 'invalid' | 'failed', message: string }
 
 const NAME = /^[a-z][a-z0-9-]{0,39}$/
-const SIZE = 224
 const invalid = (message: string): SnapshotOutcome => ({ ok: false, code: 'invalid', message })
 
 /** The capture in its real pixels, at scale 1 (on a 125 % screen, it holds 1.25× its size in DIPs). */
@@ -46,26 +47,27 @@ function physical(image: NativeImage): NativeImage {
 	return nativeImage.createFromBitmap(image.toBitmap({ scaleFactor }), { width, height, scaleFactor: 1 })
 }
 
-/** The model's pixels: the picture's shortest side to 224, its middle 224×224, RGB channel first, in [-1, 1]. */
-function pixelsOf(capture: NativeImage): Float32Array {
+/**
+ * The model's pixels as it declares it wants them: the picture's shortest side to its size and the
+ * middle square (crop), or the whole picture on a white square resized as Pillow does (pad); then
+ * its tensor.
+ */
+export function pixelsOf(capture: NativeImage, input: EmbedInput): Float32Array {
 	const image = physical(capture)
+	const size = input.size
 	const { width, height } = image.getSize()
-	const scale = SIZE / Math.min(width, height)
-	const w = Math.max(SIZE, Math.round(width * scale))
-	const h = Math.max(SIZE, Math.round(height * scale))
-	const square = image.resize({ width: w, height: h, quality: 'best' })
-		.crop({ x: Math.floor((w - SIZE) / 2), y: Math.floor((h - SIZE) / 2), width: SIZE, height: SIZE })
-	// BGRA, as Chromium keeps its bitmaps
-	const bgra = square.toBitmap()
-	const plane = SIZE * SIZE
-	if (bgra.length !== plane * 4) throw new Error(`a ${SIZE}×${SIZE} picture was expected (${bgra.length / 4} pixels)`)
-	const out = new Float32Array(3 * plane)
-	for (let i = 0; i < plane; i++) {
-		out[i] = bgra[i * 4 + 2] / 127.5 - 1
-		out[plane + i] = bgra[i * 4 + 1] / 127.5 - 1
-		out[2 * plane + i] = bgra[i * 4] / 127.5 - 1
+	if (input.fit === 'crop') {
+		const scale = size / Math.min(width, height)
+		const w = Math.max(size, Math.round(width * scale))
+		const h = Math.max(size, Math.round(height * scale))
+		const square = image.resize({ width: w, height: h, quality: 'best' })
+			.crop({ x: Math.floor((w - size) / 2), y: Math.floor((h - size) / 2), width: size, height: size })
+		// BGRA, as Chromium keeps its bitmaps
+		return tensorOf(square.toBitmap(), 'bgra', input)
 	}
-	return out
+	// padded: the picture as it is, then Pillow's resizing (the taggers' own preparation)
+	const square = padResize(image.toBitmap(), width, height, size)
+	return tensorOf(square, 'bgra', input)
 }
 
 /** The element's place in the page (its visible part) and, for a video, its position. */
@@ -98,10 +100,12 @@ export async function snapshot(hubby: string, host: WebContents, surfaceId: unkn
 	if (!wc || wc.isDestroyed() || (!background && (wc.getType() !== 'webview' || wc.hostWebContents !== host))) return invalid('no such surface')
 
 	let file: string | null = null
+	let spec: EmbedSpec | null = null
 	if (r.model) {
 		const resolved = await embedModelFile(hubby, r.model)
 		if (!resolved.ok) return resolved
 		file = resolved.file
+		spec = resolved.spec
 	}
 
 	try {
@@ -114,9 +118,9 @@ export async function snapshot(hubby: string, host: WebContents, surfaceId: unkn
 		const t2 = performance.now()
 		const thumb = image.resize({ width: thumbWidth, quality: 'good' }).toJPEG(75)
 		const t3 = performance.now()
-		const pixels = file ? pixelsOf(image) : null
+		const pixels = file && spec ? pixelsOf(image, spec.input) : null
 		const t4 = performance.now()
-		const vector = file && pixels ? Array.from(await embedPixels(file, pixels)) : null
+		const vector = file && spec && pixels ? Array.from(await embedPixels(file, pixels, spec)) : null
 		if (process.env.HUB_AI_EMBED_DEBUG && !app.isPackaged && pixels && vector) {
 			// development: the exact pixels, the capture (lossless) and the vector, to check against the CPU
 			const dir = path.join(app.getPath('userData'), 'embed-debug')

@@ -370,8 +370,12 @@ export interface AiSpeechRequest {
 export interface AiSpeechResult { audio: string, seconds: number }
 
 /** Pictures to embed: addresses on the Hubbyware server (its media proxy: what `api` gives). */
-export interface AiEmbedImagesRequest { model: string, urls: string[] }
-/** Each picture's vector (L2-normalised), null where it failed (`errors` says why). */
+/**
+ * Pictures to turn into vectors (at most 60): on the Hubbyware server (`urls`), or bytes the hubby
+ * has (`images`: JPEG, PNG or WebP, its own files' for instance; 4.11.0).
+ */
+export type AiEmbedImagesRequest = { model: string, urls: string[] } | { model: string, images: Uint8Array[] }
+/** Each picture's vector (L2-normalised; as the model gives it when it declares its output raw), null where it failed (`errors` says why). */
 export interface AiEmbedImagesResult { vectors: Array<number[] | null>, errors: Array<string | null> }
 /** A clip on the Hubbyware server, cut in `frames` stills spread over it (15 by default, at most 60). */
 export interface AiEmbedVideoRequest { model: string, url: string, frames?: number }

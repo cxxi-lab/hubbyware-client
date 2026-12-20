@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import path from 'node:path'
 
 import { DEFAULT_LIMITS, holdGpu, releaseGpu } from './gpu'
+import type { EmbedSpec } from './models'
 
 /**
  * Image vectors on this device's GPU (docs/plan-discover-scan.md): the CLIP worker
@@ -121,22 +122,22 @@ async function ensureModel(file: string): Promise<void> {
 }
 
 /**
- * The vector (L2-normalised) of an image: `pixels` its 224×224 RGB values, channel first, already
- * normalised as the model expects. `file`: the model's ONNX file.
+ * The vector of an image (L2-normalised, unless the model's output is raw): `pixels` its tensor as
+ * the model declares it wants it (ai/pixels.ts). `file`: the model's ONNX file.
  */
-export async function embedPixels(file: string, pixels: Float32Array): Promise<Float32Array> {
+export async function embedPixels(file: string, pixels: Float32Array, spec: EmbedSpec): Promise<Float32Array> {
 	await ensureModel(file)
 	armIdle()
 	const id = nextId++
 	return new Promise<Float32Array>((resolve, reject) => {
 		const timer = setTimeout(() => settle(id, new Error('the image took too long')), EMBED_TIMEOUT_MS)
 		pending.set(id, { resolve: v => resolve(v as Float32Array), reject, timer })
-		child?.send({ type: 'embed', id, pixels })
+		child?.send({ type: 'embed', id, pixels, spec })
 	})
 }
 
 /** A clip's stills (spread over it) or an image, decoded and turned into vectors by the worker. */
-export async function embedMedia(file: string, kind: 'image' | 'video', bytes: Uint8Array, frames?: number): Promise<{ vectors: Float32Array[], duration: number | null }> {
+export async function embedMedia(file: string, spec: EmbedSpec, kind: 'image' | 'video', bytes: Uint8Array, frames?: number): Promise<{ vectors: Float32Array[], duration: number | null }> {
 	await ensureModel(file)
 	armIdle()
 	const id = nextId++
@@ -144,7 +145,7 @@ export async function embedMedia(file: string, kind: 'image' | 'video', bytes: U
 	return new Promise((resolve, reject) => {
 		const timer = setTimeout(() => settle(id, new Error(`the ${kind} took too long`)), timeout)
 		pending.set(id, { resolve: v => resolve(v as { vectors: Float32Array[], duration: number | null }), reject, timer })
-		child?.send({ type: 'media', id, kind, bytes, frames })
+		child?.send({ type: 'media', id, spec, kind, bytes, frames })
 	})
 }
 
