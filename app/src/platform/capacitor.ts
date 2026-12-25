@@ -228,6 +228,7 @@ export function createCapacitorPlatform(): Platform {
 		localFiles: null,
 		nativeSurfaces: import.meta.env.DEV ? null : createNativeSurfaces(),
 		agentBridge: null,
+		conversation: null,
 		// served by the WebView (HubbyStore intercepts these hosts)
 		hubbyUrl: hubby => `https://${hubby}.hubby.localhost/`,
 		openAbout: () => unavailable('openAbout'),

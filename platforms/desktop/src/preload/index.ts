@@ -190,6 +190,16 @@ const api = {
 		onEvent: (cb: (event: { id: number, kind: 'delta' | 'status' | 'tool' | 'denied', text: string }) => void): (() => void) => subscribe('agent:event', cb)
 	},
 
+	// a private conversation with Claude Code (main ai/conversation.ts)
+	conversation: {
+		missing: (): Promise<string | null> => invoke('conversation:missing'),
+		open: (id: number, request: { instructions: string, opening?: string | null }): Promise<null> => invoke('conversation:open', id, request),
+		send: (id: number, text: string): Promise<{ content: string, stopped: boolean, contextTokens: number | null, contextWindow: number | null }> => invoke('conversation:send', id, text),
+		stop: (id: number): void => { ipcRenderer.send('conversation:stop', id) },
+		close: (id: number): void => { ipcRenderer.send('conversation:close', id) },
+		onEvent: (cb: (event: { id: number, event: 'delta' | 'closed', data: string }) => void): (() => void) => subscribe('conversation:event', cb)
+	},
+
 	systemNotifications: {
 		sync: (items: SystemNotification[]): void => {
 			ipcRenderer.send('system-notifications:sync', items)

@@ -40,6 +40,8 @@ export interface AppState {
 	privateMode: boolean
 	/** this hubby shown (not hidden by its Privacy, or revealed) */
 	visible: boolean
+	/** one of its pages is the one on screen (its frame stays once left) */
+	open: boolean
 	/** this hubby's amounts blurred (its Privacy) */
 	amountsBlurred: boolean
 	/** bumped when the blurred amounts shown are hidden again (Ctrl+Alt+Q, a page left) */

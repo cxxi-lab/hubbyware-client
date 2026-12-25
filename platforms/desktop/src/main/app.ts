@@ -5,6 +5,8 @@ import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 
 import { setupLocalAi } from './ai'
 import { setupAgents } from './ai/agents'
+import { setupConversations } from './ai/conversation'
+import { noCoreDumps } from './app/coreDumps'
 import { applyMenu } from './app/menu'
 import { acquireSingleInstanceLock, RELAUNCH_FLAG } from './app/restart'
 import { installSecurityHandlers } from './app/security'
@@ -74,6 +76,7 @@ installWebviewHandlers()
 
 app.whenReady().then(async () => {
 	if (!(await singleInstance)) return
+	noCoreDumps()
 	dropBrowseSession()
 	// before any window: they open in the theme's colours
 	setupTheme()
@@ -83,6 +86,7 @@ app.whenReady().then(async () => {
 	setupNet()
 	setupLocalAi()
 	setupAgents()
+	setupConversations()
 	applyMenu()
 	setupTray()
 	setupSystemNotifications()

@@ -39,7 +39,7 @@ const pending = new Map<number, { resolve: (v: unknown) => void, reject: (e: Err
 const stateListeners = new Set<(state: AppState) => void>()
 const streamListeners = new Map<number, (event: string, data: unknown) => void>()
 const changeListeners = new Map<string, Set<(id: string) => void>>()
-let appState: AppState = { phone: false, privateMode: false, visible: true, amountsBlurred: false, blurEpoch: 0, tunnelReady: true }
+let appState: AppState = { phone: false, privateMode: false, visible: true, open: true, amountsBlurred: false, blurEpoch: 0, tunnelReady: true }
 const initListeners = new Set<(init: Extract<HostMessage, { type: 'init' }>) => void>()
 const pathListeners = new Set<(path: string) => void>()
 const taskListeners = new Map<string, Set<(state: TaskState) => void>>()
@@ -460,7 +460,57 @@ export interface AgentCallResult {
 /** A model added by link, as the hubby keeps it (`ai.models.set`). */
 export interface AiUserModel { name: string, label: string, repo: string, revision: string, files: AiRepoModel['files'], requires: AiRepoModel['requires'] }
 
+/** What a private conversation starts with (`ai.conversation.open`). */
+export interface ConversationRequest {
+	/** general instructions (how to talk): nothing personal, the computer's other programs can read them */
+	instructions: string
+	/** the conversation so far and anything personal: given with the first message, kept in memory only */
+	opening?: string | null
+}
+
+export interface ConversationAnswer {
+	content: string
+	/** stopped midway (`stop`): what had come */
+	stopped: boolean
+	/** the conversation's size as the model reads it, and the most it can (null: unknown) */
+	contextTokens: number | null
+	contextWindow: number | null
+}
+
+export interface Conversation {
+	/** one message at a time; the answer's text as it comes in `onDelta` */
+	send(text: string, onDelta?: (delta: string) => void): Promise<ConversationAnswer>
+	/** stops the answer coming (the conversation goes on) */
+	stop(): void
+	close(): void
+}
+
 export const ai = {
+	/**
+	 * A private conversation with the device's Claude Code (scope app:conversation; a desktop; server
+	 * docs/plan-hubby-prive.md): the user's own login, no tool, no other hubby, nothing written on the
+	 * disk. It lasts until closed; `onClosed` when it ends otherwise (the computer sleeps, its session
+	 * is locked, the process stopped). `missing`: what the device lacks to hold one, null: nothing.
+	 */
+	conversation: {
+		missing: () => call<string | null>('conversation.missing'),
+		async open(request: ConversationRequest, onClosed?: (reason: string) => void): Promise<Conversation> {
+			const id = nextStream++
+			let delta: ((text: string) => void) | undefined
+			const end = () => streamListeners.delete(id)
+			streamListeners.set(id, (event, data) => {
+				if (event === 'delta') delta?.(String(data))
+				else if (event === 'closed') { end(); onClosed?.(String(data)) }
+			})
+			try { await call<null>('conversation.open', id, request) }
+			catch (err) { end(); throw err }
+			return {
+				send: (text, onDelta) => { delta = onDelta; return call<ConversationAnswer>('conversation.send', id, text) },
+				stop: () => { void call('conversation.stop', id) },
+				close: () => { end(); void call('conversation.close', id) }
+			}
+		}
+	},
 	/**
 	 * Models added from links the user gives (scope app:ai-links, an official hubby's): `inspect` reads a
 	 * Hugging Face repo (by the device: its commit, its GGUF files with their sha256, how each fits);

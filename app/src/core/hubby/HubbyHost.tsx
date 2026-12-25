@@ -92,6 +92,7 @@ export function HubbyHost({ hubby, headless = false, background = false }: { hub
 		phone,
 		privateMode: usePrivateMode(),
 		visible: useHubbyVisible(hubby),
+		open: inner !== null,
 		amountsBlurred: useAmountsBlurred(hubby),
 		blurEpoch: useBlurEpoch(),
 		tunnelReady: vpn.status === 'connected' && (vpn.hubby == null || vpn.hubby === hubby)
@@ -212,6 +213,8 @@ export function HubbyHost({ hubby, headless = false, background = false }: { hub
 			changed: (state, elapsed) => send({ type: 'surface', surface, event: 'recording', detail: { state, elapsed: Math.round(elapsed) } })
 		})) : null
 		const streams = new Map<number, AbortController>()
+		// its private conversations, by the frame's stream
+		const talks = new Map<number, { talk: number, close: () => void }>()
 		// the collections whose changes it follows
 		const watching = new Map<string, () => void>()
 		const docs = (name: unknown) => own(name) as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>
@@ -537,6 +540,38 @@ export function HubbyHost({ hubby, headless = false, background = false }: { hub
 					streams.delete(id)
 				}
 			},
+			// a private conversation with the device's Claude Code (scope app:conversation): no tool, no other
+			// hubby, this device only (never relayed); it ends with the frame
+			'conversation.missing': () => {
+				if (!granted('app:conversation')) throw new Error('scope_denied: app:conversation')
+				return platform.conversation ? platform.conversation.missing() : 'a private conversation runs on a desktop only for now'
+			},
+			'conversation.open': async (id: unknown, request: unknown) => {
+				if (!granted('app:conversation')) throw new Error('scope_denied: app:conversation')
+				const bridge = platform.conversation
+				if (!bridge) throw new Error('unavailable: a private conversation runs on a desktop only for now')
+				if (typeof id !== 'number' || talks.has(id)) throw new Error('invalid stream id')
+				const talk = nextChat++
+				const off = bridge.onEvent(e => {
+					if (e.id !== talk) return
+					send({ type: 'stream', stream: id, event: e.event, data: e.data })
+					if (e.event === 'closed') { off(); talks.delete(id) }
+				})
+				talks.set(id, { talk, close: () => { off(); talks.delete(id); bridge.close(talk) } })
+				try { return await bridge.open(talk, request as { instructions: string, opening?: string | null }) }
+				catch (err) { off(); talks.delete(id); throw err }
+			},
+			'conversation.send': (id: unknown, text: unknown) => {
+				const talk = talks.get(id as number)
+				if (!talk) throw new Error('this conversation is closed')
+				return platform.conversation!.send(talk.talk, String(text))
+			},
+			'conversation.stop': (id: unknown) => {
+				const talk = talks.get(id as number)
+				if (talk) platform.conversation!.stop(talk.talk)
+				return null
+			},
+			'conversation.close': (id: unknown) => { talks.get(id as number)?.close(); return null },
 			'agent.setAccess': (ids: unknown) => {
 				if (!granted('app:agent')) throw new Error('scope_denied: app:agent')
 				return setAssistantHubbies(Array.isArray(ids) ? ids.filter((i): i is string => typeof i === 'string') : [])
@@ -558,6 +593,8 @@ export function HubbyHost({ hubby, headless = false, background = false }: { hub
 			const m = data.message
 			switch (m.type) {
 				case 'ready':
+					// a frame started again: the former one's conversations go with it
+					;[...talks.values()].forEach(t => t.close())
 					send({ type: 'init', hubby, path: state.current.inner ?? '/', phone: state.current.phone, scopes: [], theme: currentTheme(), accent: currentAccent(), apiBase: getApiBaseUrl(), storage: storageSnapshot(hubby) })
 					send({ type: 'state', state: state.current.appState })
 					stopServing?.()
@@ -622,6 +659,7 @@ export function HubbyHost({ hubby, headless = false, background = false }: { hub
 			following.clear()
 			streams.forEach(controller => controller.abort())
 			streams.clear()
+			;[...talks.values()].forEach(t => t.close())
 			watching.forEach(stop => stop())
 			watching.clear()
 			playerOffs.forEach(stop => stop())

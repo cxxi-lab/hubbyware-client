@@ -389,6 +389,24 @@ export interface AgentBridgeApi {
 	onEvent(cb: (event: { id: number, kind: 'delta' | 'status' | 'tool' | 'denied', text: string }) => void): Unsubscribe
 }
 
+export interface ConversationAnswer {
+	content: string
+	stopped: boolean
+	contextTokens: number | null
+	contextWindow: number | null
+}
+
+/** A private conversation with the device's Claude Code (desktop main: ai/conversation.ts). */
+export interface ConversationApi {
+	/** what this device lacks to hold one (null: nothing) */
+	missing(): Promise<string | null>
+	open(id: number, request: { instructions: string, opening?: string | null }): Promise<null>
+	send(id: number, text: string): Promise<ConversationAnswer>
+	stop(id: number): void
+	close(id: number): void
+	onEvent(cb: (event: { id: number, event: 'delta' | 'closed', data: string }) => void): Unsubscribe
+}
+
 export interface SystemNotification {
 	id: number
 	title: string
@@ -706,6 +724,8 @@ export interface Platform {
 	readonly nativeSurfaces: NativeSurfacesApi | null
 	/** null: no device agents here (they are desktop programs) */
 	readonly agentBridge: AgentBridgeApi | null
+	/** desktop only: null elsewhere */
+	readonly conversation: ConversationApi | null
 	/**
 	 * Where an isolated hubby's frame loads from (its own origin: desktop hubby://<id>/, Android
 	 * https://<id>.hubby.localhost/); null where hubbies can't run isolated (yet).

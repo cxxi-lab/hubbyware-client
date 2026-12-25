@@ -58,6 +58,7 @@ export function createElectronPlatform(): Platform {
 		localFiles: window.api.localFiles,
 		nativeSurfaces: null,
 		agentBridge: window.api.agentBridge,
+		conversation: window.api.conversation,
 		// served by the main process (its hubby:// protocol)
 		hubbyUrl: hubby => `hubby://${hubby}/`
 	}

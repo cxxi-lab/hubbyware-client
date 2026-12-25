@@ -59,7 +59,7 @@ const SYSTEM = [
 // --- finding the agents: the user's login PATH (a desktop launch has a short one) ---
 
 let pathCache: string | null = null
-async function userPath(): Promise<string> {
+export async function userPath(): Promise<string> {
 	if (pathCache) return pathCache
 	const home = homedir()
 	const extra = [join(home, '.local/bin'), join(home, '.npm-global/bin'), join(home, '.bun/bin'), join(home, '.cargo/bin'), '/usr/local/bin', '/opt/homebrew/bin']
@@ -71,7 +71,7 @@ async function userPath(): Promise<string> {
 	return pathCache
 }
 
-async function which(bin: string): Promise<string | null> {
+export async function which(bin: string): Promise<string | null> {
 	if (bin.startsWith('/')) return existsSync(bin) ? bin : null
 	for (const dir of (await userPath()).split(delimiter)) {
 		const full = join(dir, bin)
