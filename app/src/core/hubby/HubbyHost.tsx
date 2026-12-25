@@ -558,13 +558,13 @@ export function HubbyHost({ hubby, headless = false, background = false }: { hub
 					if (e.event === 'closed') { off(); talks.delete(id) }
 				})
 				talks.set(id, { talk, close: () => { off(); talks.delete(id); bridge.close(talk) } })
-				try { return await bridge.open(talk, request as { instructions: string, opening?: string | null }) }
+				try { return await bridge.open(talk, request as { instructions: string, opening?: unknown }) }
 				catch (err) { off(); talks.delete(id); throw err }
 			},
-			'conversation.send': (id: unknown, text: unknown) => {
+			'conversation.send': (id: unknown, content: unknown) => {
 				const talk = talks.get(id as number)
 				if (!talk) throw new Error('this conversation is closed')
-				return platform.conversation!.send(talk.talk, String(text))
+				return platform.conversation!.send(talk.talk, content)
 			},
 			'conversation.stop': (id: unknown) => {
 				const talk = talks.get(id as number)

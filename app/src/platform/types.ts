@@ -400,8 +400,9 @@ export interface ConversationAnswer {
 export interface ConversationApi {
 	/** what this device lacks to hold one (null: nothing) */
 	missing(): Promise<string | null>
-	open(id: number, request: { instructions: string, opening?: string | null }): Promise<null>
-	send(id: number, text: string): Promise<ConversationAnswer>
+	open(id: number, request: { instructions: string, opening?: unknown }): Promise<null>
+	/** texts and pictures (SDK ConversationContent), checked by the main process */
+	send(id: number, content: unknown): Promise<ConversationAnswer>
 	stop(id: number): void
 	close(id: number): void
 	onEvent(cb: (event: { id: number, event: 'delta' | 'closed', data: string }) => void): Unsubscribe

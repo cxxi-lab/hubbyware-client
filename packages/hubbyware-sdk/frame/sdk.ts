@@ -460,12 +460,18 @@ export interface AgentCallResult {
 /** A model added by link, as the hubby keeps it (`ai.models.set`). */
 export interface AiUserModel { name: string, label: string, repo: string, revision: string, files: AiRepoModel['files'], requires: AiRepoModel['requires'] }
 
+/** A picture shown to it: its bytes (3.5 MB at most; its longest side over about 1500 px adds nothing), kept in memory only. */
+export interface ConversationImage { type: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif', data: Uint8Array }
+
+/** What is said in it: a text, or texts and pictures in their order (20 pictures at most). */
+export type ConversationContent = string | Array<string | ConversationImage>
+
 /** What a private conversation starts with (`ai.conversation.open`). */
 export interface ConversationRequest {
 	/** general instructions (how to talk): nothing personal, the computer's other programs can read them */
 	instructions: string
 	/** the conversation so far and anything personal: given with the first message, kept in memory only */
-	opening?: string | null
+	opening?: ConversationContent | null
 }
 
 export interface ConversationAnswer {
@@ -479,7 +485,7 @@ export interface ConversationAnswer {
 
 export interface Conversation {
 	/** one message at a time; the answer's text as it comes in `onDelta` */
-	send(text: string, onDelta?: (delta: string) => void): Promise<ConversationAnswer>
+	send(content: ConversationContent, onDelta?: (delta: string) => void): Promise<ConversationAnswer>
 	/** stops the answer coming (the conversation goes on) */
 	stop(): void
 	close(): void
@@ -505,7 +511,7 @@ export const ai = {
 			try { await call<null>('conversation.open', id, request) }
 			catch (err) { end(); throw err }
 			return {
-				send: (text, onDelta) => { delta = onDelta; return call<ConversationAnswer>('conversation.send', id, text) },
+				send: (content, onDelta) => { delta = onDelta; return call<ConversationAnswer>('conversation.send', id, content) },
 				stop: () => { void call('conversation.stop', id) },
 				close: () => { end(); void call('conversation.close', id) }
 			}
